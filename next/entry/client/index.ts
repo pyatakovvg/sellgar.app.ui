@@ -45,3 +45,14 @@ export {
 } from '../../../react/features/notification/notification-feature';
 export { NotificationPresentation } from '../../../react/features/notification/declaration/notification-presentation';
 export type { NotificationViewProps } from '../../../react/features/notification/presentation/notification-view-props';
+
+export {
+  UserRequestFeature,
+  type UserRequestFeatureOptions,
+} from '../../../react/features/user-request/user-request-feature';
+export { UserRequestPresentation } from '../../../react/features/user-request/declaration/user-request-presentation';
+export type {
+  UserRequestAlertViewProps,
+  UserRequestConfirmViewProps,
+  UserRequestPromptViewProps,
+} from '../../../react/features/user-request/presentation/user-request-view-props';

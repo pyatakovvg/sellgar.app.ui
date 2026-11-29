@@ -73,10 +73,15 @@ app.features([
 DI и lifecycle остаются в core. Настройки задаются при конфигурации приложения,
 а не при render. Отдельные функции `create…Feature` не экспортируются.
 
-Next экспортирует `NotificationFeature`, `NotificationPresentation` и
-`NotificationViewProps` через `@sellgar/app/next`. Декларация feature и DI доступны
-при серверной подготовке приложения; `NotificationLayer` имеет клиентскую границу
-и использует тот же runtime уведомлений после запуска браузерного приложения.
+Next экспортирует `NotificationFeature`, `NotificationPresentation`,
+`NotificationViewProps`, а также `UserRequestFeature`, `UserRequestPresentation`
+и типы `UserRequestAlertViewProps`/`UserRequestConfirmViewProps`/`UserRequestPromptViewProps`
+через `@sellgar/app/next`. В общей фабрике Next-приложения эти features нужно
+импортировать из Next-entrypoint, а не из `@sellgar/app/react`: React-entrypoint
+включает браузерный application runtime, который нельзя выполнять в RSC.
+Декларация feature и DI доступны при серверной подготовке приложения;
+`NotificationLayer` и `UserRequestLayer` имеют клиентскую границу и используют
+существующие runtime после запуска браузерного приложения.
 Next-host отображает presentation-слои application/modal/notification после
 готовности приложения через общий renderer и OverlayHost. Эти слои добавляются
 рядом с серверной страницей, не меняя её дерево обёрток при запуске в браузере.

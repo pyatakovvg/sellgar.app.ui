@@ -8,7 +8,14 @@ import { WidgetRuntimeRegistry } from '../../../../core/widget/runtime/widget-ru
 import { Widget, WidgetDefinition } from '../../../../react/widget/declaration/widget';
 import { NotificationServiceInterface } from '../../../../core/features/notification/contract/notification-service';
 import { NotificationRuntimeInterface } from '../../../../core/features/notification/runtime/notification-runtime';
-import { NotificationFeature, NotificationPresentation } from '../../../entry/client';
+import { UserRequestServiceInterface } from '../../../../core/features/user-request/contract/user-request-service';
+import { UserRequestRuntimeInterface } from '../../../../core/features/user-request/runtime/user-request-runtime';
+import {
+  NotificationFeature,
+  NotificationPresentation,
+  UserRequestFeature,
+  UserRequestPresentation,
+} from '../../../entry/client';
 import type { ApplicationConfiguratorInterface } from '../../config/application-config';
 import { Application, getApplicationRuntime, startApplication } from './application';
 
@@ -42,6 +49,38 @@ test('Next registers notification bindings and retains the configured feature to
     assert.equal(runtime.getSnapshot()[0].description, 'Failure');
     handle.close();
     assert.equal(runtime.getSnapshot().length, 0);
+  } finally {
+    await app.dispose();
+  }
+});
+
+test('Next registers user request bindings and resolves confirmation through the existing feature runtime', async () => {
+  const feature = UserRequestFeature.configure({
+    presentation: UserRequestPresentation.define((registry) => {
+      registry.confirm(() => null);
+    }),
+  });
+  class TestApplication extends Application {
+    protected configure(config: ApplicationConfiguratorInterface): void {
+      config.features([feature]);
+    }
+  }
+  const app = await startApplication(() => new TestApplication());
+  try {
+    assert.deepEqual(getApplicationRuntime(app).getFeatureTokens(), [feature]);
+    const service = app.getDependency(UserRequestServiceInterface);
+    const runtime = app.getDependency(UserRequestRuntimeInterface);
+    const confirmed = service.confirm({ title: 'Cancel order' });
+    const request = runtime.getSnapshot();
+    assert.equal(request?.kind, 'confirm');
+    runtime.apply(request!.id);
+    assert.equal(await confirmed, true);
+    assert.equal(runtime.getSnapshot(), null);
+
+    const declined = service.confirm({ title: 'Keep order' });
+    runtime.cancel(runtime.getSnapshot()!.id);
+    assert.equal(await declined, false);
+    assert.equal(runtime.getSnapshot(), null);
   } finally {
     await app.dispose();
   }

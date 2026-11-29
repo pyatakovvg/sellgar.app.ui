@@ -21,3 +21,6 @@ export type NextWidgetDeclaration = Assert<'Widget' extends keyof typeof Next ? 
 
 export type NextNotificationFeature = Assert<'NotificationFeature' extends keyof typeof Next ? true : false>;
 export type NextNotificationPresentation = Assert<'NotificationPresentation' extends keyof typeof Next ? true : false>;
+
+export type NextUserRequestFeature = Assert<'UserRequestFeature' extends keyof typeof Next ? true : false>;
+export type NextUserRequestPresentation = Assert<'UserRequestPresentation' extends keyof typeof Next ? true : false>;

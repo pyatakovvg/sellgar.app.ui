@@ -38,6 +38,9 @@
   в core source и core `.d.ts`.
 - Entry points не импортируют private implementation друг друга через package
   boundary; общий код принадлежит core или явному shared owner.
+- Next-фабрики подключают Notification/UserRequest через `@sellgar/app/next`.
+  Их декларации доступны серверной подготовке, presentation layers имеют
+  `use client`. Не подключать общий React-entrypoint в серверную фабрику Next.
 
 ## Проверка
 
