@@ -8,6 +8,7 @@ export {
 export type { ApplicationConfiguratorInterface, ApplicationComponents } from './application/config/application-config';
 export { useApplication } from './application/hook/use-application';
 export { Link } from './router/link';
+export { NextNavigateServiceInterface, type NextNavigateOptions } from './router/service/navigate-service';
 export { getApplication } from './application/runtime/server-application';
 export { useDependency } from './application/hook/use-dependency';
 export { withApp, type NextAppOptions } from './plugin/config/next-plugin/index.mjs';

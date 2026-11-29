@@ -327,20 +327,26 @@ HTML страницы с подготовленными данными, приг
 Индикатор браузерных переходов задаётся через
 `app.components({ fallback: <PageLoader /> })`. Для ссылок используйте `Link`
 из `@sellgar/app/next`: он сохраняет native props/ref и выполняет переход через
-`next/link`, сообщая начало только из публичного `onNavigate`. Отмена через
+`next/link`, передавая переход общему driver из публичного `onNavigate`. Отмена через
 `preventDefault()`, открытие новой вкладки, внешние ссылки и скачивания сохраняют
 поведение Next. Next остаётся владельцем URL, prefetch, загрузки и отмены переходов.
-Прямой `next/link` и программные вызовы `next/navigation` обходят этот UI-сигнал;
-адаптер не подменяет API Next и не отслеживает их через приватные внутренности.
+Для команд controller используйте `NextNavigateServiceInterface` из
+`@sellgar/app/next`: `await navigation.to(href, { replace, scroll })`.
+Он автоматически регистрируется в Next Application и принимает URL текущего
+приложения. Прямой `next/link` и вызовы `next/navigation` обходят общий activity;
+адаптер использует только публичный API Next. Подробный контракт и отмена описаны
+в [Next navigation](docs/next-navigation.md).
 
-ApplicationHost хранит browser-only NavigationActivity и подписку на `popstate`
-для Back/Forward. ModuleHost завершает ожидание после активации страницы.
+Next Application владеет NavigationActivity; ApplicationHost подключает browser
+driver и подписку на `popstate` для Back/Forward. Link и команды используют один
+activity. Ожидание завершается после перехода Next и активации целевого ModuleHost.
 Общий layout остаётся видимым; содержимое текущего модуля временно скрывается
 без размонтирования, затем заменяется готовой страницей. Это также работает,
 если ссылка находится в закрывающемся popover и размонтируется сразу после клика.
 Сервер и гидратация всегда начинают без pending navigation; HTTP-заголовки и
 таймеры для различения SSR и перехода не используются. Ошибки остаются в штатных
-error boundaries Next.
+error boundaries Next. React declaration `Module.exception` / `Module.fallback`
+не являются контрактом отображения ошибок Next; эта доработка его не изменяет.
 
 ### Сериализация состояния
 

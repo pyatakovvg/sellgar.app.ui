@@ -24,8 +24,15 @@ export const Link: React.FC<React.ComponentProps<typeof NextLink>> = (props) => 
           },
         });
         if (cancelled || !anchor.current) return;
-        const destination = new URL(anchor.current.href);
-        navigation?.beginNavigation(destination.pathname + destination.search);
+        if (!navigation?.connected) return;
+        event.preventDefault();
+        void navigation
+          .to(anchor.current.href, {
+            replace: props.replace,
+            scroll: props.scroll,
+            transitionTypes: props.transitionTypes,
+          })
+          .catch(() => undefined);
       }}
     >
       {children}

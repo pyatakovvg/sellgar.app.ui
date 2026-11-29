@@ -11,6 +11,7 @@ import { Provider } from '../../../../core/runtime/provider/provider';
 import { Application, getApplicationRuntime, startApplication } from '../../../application/lifecycle/application';
 import { ClientModule } from '../client-module';
 import { captureModuleSnapshot, createModuleRuntime, hydrateModuleSession } from './module-session';
+import { NextNavigateServiceInterface } from '../../../router/service/navigate-service';
 
 function fixture(hanging = false) {
   const calls = { loaders: 0, disposed: 0 };
@@ -104,6 +105,51 @@ async function serverSnapshot(value: ReturnType<typeof fixture>) {
   const snapshot = captureModuleSnapshot(session.runtime, { id: 'test-render', params, props });
   return { app, session, snapshot };
 }
+
+test('navigation outlives the source action/module and waits for the target preparation', async () => {
+  abstract class NavigateControllerToken {
+    abstract action(): Promise<void>;
+  }
+  @Controller()
+  class NavigateController implements NavigateControllerToken {
+    constructor(@Inject(NextNavigateServiceInterface) private readonly navigation: NextNavigateServiceInterface) {}
+    async action() {
+      await this.navigation.to('/target');
+    }
+  }
+  class NavigateBindings {
+    register(registry: BindingRegistryInterface) {
+      registry.bind(NavigateControllerToken).to(NavigateController).inSingletonScope();
+    }
+  }
+  @UseBindings(NavigateBindings)
+  @Module({ view: () => null })
+  class SourceModule {}
+  const app = await startApplication(() => new Application());
+  const activity = getApplicationRuntime(app).getNavigation();
+  const requested = Promise.withResolvers<symbol>();
+  activity.connect({ currentUrl: () => 'http://localhost/source', navigate: (id) => requested.resolve(id) });
+  const source = createModuleRuntime(app, async () => ({ SourceModule }), 'navigation-source');
+  const args = { signal: source.abort.signal, params: {}, props: {} };
+  try {
+    await source.runtime.load(args);
+    source.runtime.commit();
+    activity.enterPage(source.id).ready();
+    const action = source.runtime.action(NavigateControllerToken, undefined, args);
+    const id = await requested.promise;
+    await source.dispose();
+    assert.equal(await action, undefined);
+    assert.equal(activity.getSnapshot(), true);
+    const target = activity.enterPage('navigation-target');
+    activity.transportSettled(id);
+    assert.equal(activity.getSnapshot(), true);
+    target.ready();
+    assert.equal(activity.getSnapshot(), false);
+  } finally {
+    await source.dispose();
+    await app.dispose();
+  }
+});
 
 test('server load uses module bindings and transports data without tokens or instances', async () => {
   const value = fixture();

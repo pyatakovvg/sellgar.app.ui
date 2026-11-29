@@ -43,17 +43,27 @@ export function ModuleHost(props: IProps) {
     () => module.failure,
     () => null,
   );
+  const page = React.useRef<ReturnType<NonNullable<typeof navigation>['enterPage']> | null>(null);
+
+  React.useEffect(() => {
+    if (!navigation || module.definition.presentation.kind !== 'module') return;
+    const retained = navigation.enterPage(props.snapshot.id);
+    page.current = retained;
+    return () => {
+      if (page.current === retained) page.current = null;
+      retained.release();
+    };
+  }, [module, navigation, props.snapshot.id]);
 
   React.useEffect(() => {
     if (!app || !parentReady) return;
     const lease = module.acquire(app, parent?.session ?? undefined);
-    void lease.ready.catch(() => undefined); // The subscription sends activation failures to the Next error boundary.
+    void lease.ready.catch((failure) => page.current?.fail(failure)); // Next still renders the error boundary.
     return lease.release;
   }, [app, module, parent, parentReady]);
 
   React.useEffect(() => {
-    if (ready && module.definition.presentation.kind === 'module')
-      navigation?.commitPage(window.location.pathname + window.location.search);
+    if (ready) page.current?.ready();
   }, [ready, module, navigation]);
 
   if (error !== null) throw error;

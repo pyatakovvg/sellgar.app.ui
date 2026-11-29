@@ -16,6 +16,7 @@ export type NextApplicationProviders = Assert<
 export type NextApplicationComponents = Assert<
   'components' extends keyof Next.ApplicationConfiguratorInterface ? true : false
 >;
+export type NextNavigation = Assert<'NextNavigateServiceInterface' extends keyof typeof Next ? true : false>;
 
 export type NextWidgetDeclaration = Assert<'Widget' extends keyof typeof Next ? true : false>;
 

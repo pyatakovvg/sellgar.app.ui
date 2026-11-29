@@ -12,8 +12,8 @@ import { ApplicationContext } from '../../runtime/application-context';
 import type { ApplicationSnapshot } from '../../state/application-state';
 import { ApplicationSnapshotContext, ApplicationPreparationContext } from '../../state/application-state-context';
 import { startBrowserApplication, acquireBrowserApplication } from '../../runtime/browser-application';
-import { NavigationActivity } from '../../../router/runtime/navigation-activity';
 import { NavigationContext } from '../../../router/runtime/navigation-context';
+import { NavigationHost } from '../../../router/rendering/navigation-host';
 
 interface IProps {
   readonly children: React.ReactNode;
@@ -23,14 +23,7 @@ interface IProps {
 export const ApplicationHost: React.FC<IProps> = (props) => {
   const [app, setApp] = React.useState<Application | null>(null);
   const [failure, setFailure] = React.useState<{ readonly error: unknown } | null>(null);
-  const [navigation] = React.useState(() => new NavigationActivity());
-
-  React.useEffect(() => {
-    navigation.commitPage(window.location.pathname + window.location.search);
-    const onPopState = () => navigation.beginNavigation(window.location.pathname + window.location.search);
-    window.addEventListener('popstate', onPopState);
-    return () => window.removeEventListener('popstate', onPopState);
-  }, [navigation]);
+  const navigation = app ? getApplicationRuntime(app).getNavigation() : null;
 
   React.useEffect(() => {
     const lease = acquireBrowserApplication(props.snapshot ?? EMPTY_SNAPSHOT);
@@ -60,6 +53,11 @@ export const ApplicationHost: React.FC<IProps> = (props) => {
       <ApplicationPreparationContext.Provider value={ready}>
         <NavigationContext.Provider value={navigation}>
           <ApplicationRuntimeHost app={app}>{props.children}</ApplicationRuntimeHost>
+          {navigation ? (
+            <React.Suspense fallback={null}>
+              <NavigationHost activity={navigation} />
+            </React.Suspense>
+          ) : null}
         </NavigationContext.Provider>
       </ApplicationPreparationContext.Provider>
     </ApplicationSnapshotContext.Provider>

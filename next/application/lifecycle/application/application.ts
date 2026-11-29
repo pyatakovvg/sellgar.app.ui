@@ -6,6 +6,9 @@ import type { ApplicationFeatureToken } from '../../../../core/application/featu
 import type { DependencyToken } from '../../../../core/di/token/dependency-token';
 import type { ApplicationScope } from '../../../../core/runtime/scope/kind/application-scope';
 import { ContextRouterBridge } from '../../../router/bridge/context-router-bridge';
+import { UseBindings } from '../../../../core/di/composition/use-bindings';
+import { NavigationBindings } from '../../../router/config/navigation-bindings';
+import { NavigationActivity } from '../../../router/runtime/navigation-activity';
 import type { ApplicationSnapshot } from '../../state/application-state';
 
 import {
@@ -21,6 +24,7 @@ interface ApplicationRuntimeAccess {
   getFeatures(): ApplicationFeaturesRuntime;
   getFeatureTokens(): readonly ApplicationFeatureToken[];
   getComponents(): ApplicationComponents;
+  getNavigation(): NavigationActivity;
   retainModule(module: { dispose(): Promise<void> }): () => void;
 }
 
@@ -32,6 +36,7 @@ export function getApplicationRuntime(app: Application): ApplicationRuntimeAcces
   return runtime;
 }
 
+@UseBindings(NavigationBindings)
 export class Application extends CoreApplication<never, ApplicationConfig> {
   private readonly modules = new Set<{ dispose(): Promise<void> }>();
   private disposal: Promise<void> | undefined;
@@ -57,6 +62,7 @@ export class Application extends CoreApplication<never, ApplicationConfig> {
       getFeatures: () => this.getFeaturesRuntime(),
       getFeatureTokens: () => config.featuresValue,
       getComponents: () => config.componentsValue,
+      getNavigation: () => this.getDependency(NavigationActivity),
       retainModule: (module) => {
         if (this.disposal) throw new Error('Нельзя активировать модуль при освобождении приложения Next.');
         this.modules.add(module);
@@ -81,6 +87,7 @@ export class Application extends CoreApplication<never, ApplicationConfig> {
   }
 
   private async disposeNextApplication(): Promise<void> {
+    if (this.getApplicationScope().has(NavigationActivity)) this.getDependency(NavigationActivity).dispose();
     const results = await Promise.allSettled([...this.modules].map((module) => module.dispose()));
     this.modules.clear();
     await super.dispose();
