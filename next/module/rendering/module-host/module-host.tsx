@@ -58,7 +58,7 @@ export function ModuleHost(props: IProps) {
   React.useEffect(() => {
     if (!app || !parentReady) return;
     const lease = module.acquire(app, parent?.session ?? undefined);
-    void lease.ready.catch((failure) => page.current?.fail(failure)); // Next still renders the error boundary.
+    void lease.ready.catch((error_) => page.current?.fail(error_)); // Next still renders the error boundary.
     return lease.release;
   }, [app, module, parent, parentReady]);
 

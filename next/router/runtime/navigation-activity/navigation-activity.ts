@@ -59,12 +59,12 @@ export class NavigationActivity implements NextNavigateServiceInterface {
 
   async to(href: string, options: NextNavigateOptions = {}): Promise<void> {
     const driver = this.driver;
-    if (!driver) return Promise.reject(new Error('Навигация Next доступна после подключения browser host.'));
+    if (!driver) throw new Error('Навигация Next доступна после подключения browser host.');
 
     const current = new URL(driver.currentUrl());
     const destination = new URL(href, current);
     if (!['http:', 'https:'].includes(destination.protocol) || destination.origin !== current.origin)
-      return Promise.reject(new Error('Навигация Next принимает только URL текущего приложения.'));
+      throw new Error('Навигация Next принимает только URL текущего приложения.');
 
     if (destination.href === current.href) {
       if (!this.operation) return;
@@ -82,7 +82,7 @@ export class NavigationActivity implements NextNavigateServiceInterface {
 
   /** Next already owns the Back/Forward request; only observe its preparation. */
   beginNavigation(url: string): void {
-    const key = this.pageKey(new URL(url, 'http://next.local'));
+    const key = this.pageKey(new URL(url, 'https://next.local'));
     if (key === this.pageUrl) {
       this.cancel();
       return;
@@ -99,7 +99,7 @@ export class NavigationActivity implements NextNavigateServiceInterface {
 
   transportSettled(id: symbol): void {
     const operation = this.operation;
-    if (!operation || operation.id !== id) return;
+    if (operation?.id !== id) return;
     operation.transported = true;
     if (!operation.requiresPage || operation.page?.ready) this.complete(operation);
     else if (!operation.page) this.fail(id, new Error('Целевая страница Next не подготовила модуль.'));
