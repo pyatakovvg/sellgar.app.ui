@@ -9,6 +9,7 @@ import {
   UseBindings,
   type BindingRegistryInterface,
   type BindingModuleInterface,
+  type RuntimeContextInterface,
 } from '../core';
 import { Feature, type ApplicationFeatureOptions, useLoaderData, useSubmit } from '../fsm';
 
@@ -37,7 +38,15 @@ const Wrapper: React.FC<React.PropsWithChildren> = (props) => {
 
 @UseBindings(FeatureBindings)
 @Feature({ wrapper: Wrapper, presentation: { layer: 'application', view: <span /> } })
-class CustomFeature implements ApplicationFeatureInterface {}
+class CustomFeature implements ApplicationFeatureInterface {
+  initialize(context: RuntimeContextInterface): void {
+    void context.app.lifecycle;
+    void context.session.phase;
+    void context.store;
+    void context.disposables;
+    void context.signal;
+  }
+}
 
 const feature: ApplicationFeatureToken = CustomFeature;
 const options: ApplicationFeatureOptions = {

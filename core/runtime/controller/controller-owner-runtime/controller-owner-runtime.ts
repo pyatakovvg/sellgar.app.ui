@@ -1,13 +1,7 @@
 import { isLoaderFailure, RuntimeRetryOperations, type RuntimeRetryOperation } from '../../operation/runtime-retry';
 import { SessionRuntimeStateInterface } from '../../../application/session/session-runtime-state';
 import { ApplicationReportDispatcherInterface } from '../../../application/reporting/application-report';
-import type {
-  ControllerArgs,
-  RuntimeController,
-  WithParams,
-  WithPayload,
-  WithProps,
-} from '../../../controller/contract/controller';
+import type { ControllerArgs, RuntimeController, WithParams, WithProps } from '../../../controller/contract/controller';
 import {
   createControllerLoaderData,
   getControllerLoaderData,
@@ -509,7 +503,7 @@ export abstract class ControllerOwnerRuntime<TProps extends object = Record<stri
     props: TProps,
     signal: AbortSignal,
   ): ControllerArgs<WithProps<TProps, WithParams<Record<string, never>>>> {
-    return { params: EMPTY_PARAMS, props, signal };
+    return this.ownerScope.createContext(signal, { params: EMPTY_PARAMS, props });
   }
 
   private createProviderContext(
@@ -624,12 +618,11 @@ export abstract class ControllerOwnerRuntime<TProps extends object = Record<stri
         guard: this.createCompletionGuard(),
         operation: async () => {
           throwIfAborted(abortController.signal, 'Действие владельца controllers было прервано.');
-          const args: ControllerArgs<WithPayload<TPayload, WithProps<TProps, WithParams<Record<string, never>>>>> = {
+          const args = runtime.scope.createContext(abortController.signal, {
             params: EMPTY_PARAMS,
             payload,
             props,
-            signal: abortController.signal,
-          };
+          });
 
           const value = await executeRuntimeParticipant(
             {

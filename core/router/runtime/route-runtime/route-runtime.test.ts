@@ -1,3 +1,4 @@
+import { installTestRuntimeContext } from '../../../runtime/context/runtime-context/__test__/runtime-context.fixture.ts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createModuleRuntimeDefinition } from '../../../module/contract/module-runtime-definition';
@@ -23,6 +24,7 @@ describe('RouteRuntime activation reuse', () => {
 
   const createRuntime = (module = false): RouteRuntime<null> => {
     const scope = new ApplicationScope();
+    installTestRuntimeContext(scope);
     const moduleOptions = { load: async () => ({ module: TestModule }) };
     const route = new Route(module ? moduleOptions : { routes: [new Route(moduleOptions)] });
     const runtime = new RouteRuntime(route, scope, exportResolver, 'route:0');

@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '../../../../di/injection/decorators';
+import { RuntimeContextFactory } from '../../../../runtime/context/runtime-context';
 import { ApplicationReporterInterface } from '../../../reporting/application-report';
 import { getMetricToken, type MetricInterface, type MetricPayload, type MetricToken } from '../../declaration/metric';
 import { getMetricEventName, type MetricEventConstructor, type MetricEventData } from '../../declaration/metric-event';
@@ -27,7 +28,10 @@ export class ApplicationMetric implements ApplicationMetricInterface {
   private disposed = false;
   private disposal?: Promise<void>;
 
-  constructor(@Inject(ApplicationReporterInterface) private readonly reporter: ApplicationReporterInterface) {}
+  constructor(
+    @Inject(ApplicationReporterInterface) private readonly reporter: ApplicationReporterInterface,
+    @Inject(RuntimeContextFactory) private readonly contextFactory: RuntimeContextFactory,
+  ) {}
 
   activate(declarations: readonly MetricToken[], bind: (declaration: MetricToken) => () => MetricInterface): void {
     if (this.activated || !this.accepting) return;
@@ -121,7 +125,7 @@ export class ApplicationMetric implements ApplicationMetricInterface {
   private async initialize(receiver: MetricReceiver, factory: () => MetricInterface): Promise<void> {
     try {
       receiver.instance = factory();
-      await receiver.instance.initialize?.({ signal: receiver.controller.signal });
+      await receiver.instance.initialize?.(this.contextFactory.create(receiver.controller.signal));
       if (!this.accepting || receiver.state !== 'initializing') return;
       receiver.state = 'ready';
       this.drain(receiver);

@@ -1,3 +1,4 @@
+import { installTestRuntimeContext } from '../../../runtime/context/runtime-context/__test__/runtime-context.fixture.ts';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { Controller, type ControllerArgs } from '../../../controller/contract/controller';
@@ -100,6 +101,7 @@ configureWidgetRuntimeDefinition(ListWidget, { providers: [ListProvider] });
 
 const setup = async (kind: 'module' | 'widget') => {
   const scope = new ApplicationScope();
+  installTestRuntimeContext(scope);
   if (kind === 'widget') {
     const runtime = new WidgetRuntime(scope, getWidgetRuntimeDefinition(ListWidget), {});
     await runtime.load();
@@ -117,7 +119,7 @@ const setup = async (kind: 'module' | 'widget') => {
     { resolve: () => definition },
     { kind: 'route', id: 'collector-test' },
   );
-  await runtime.load({ params: {}, props: {}, signal: new AbortController().signal });
+  await runtime.load(scope.createContext(new AbortController().signal, { params: {}, props: {} }));
   runtime.commit();
   return { runtime, scope };
 };

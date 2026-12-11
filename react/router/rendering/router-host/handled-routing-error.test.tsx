@@ -1,3 +1,4 @@
+import { installTestRuntimeContext } from '../../../../core/runtime/context/runtime-context/__test__/runtime-context.fixture.ts';
 import React from 'react';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -33,6 +34,7 @@ afterEach(async () => {
 
 const createScope = () => {
   const scope = new ApplicationScope();
+  installTestRuntimeContext(scope);
   const session = new SessionRuntimeState();
   session.setAuthenticated();
   scope.bindSession(session);

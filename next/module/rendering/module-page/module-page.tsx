@@ -6,6 +6,7 @@ import { connection } from 'next/server';
 import { composeMetadata } from '../../../../core/metadata/composition/metadata-composition';
 import { MetadataServiceInterface } from '../../../../core/metadata/service/metadata-service';
 import { getApplication } from '../../../application/runtime/server-application';
+import { getApplicationRuntime } from '../../../application/lifecycle/application';
 import type { ModuleLoader, ModulePageProps } from '../../contract/module-snapshot';
 import { captureModuleSnapshot, createModuleRuntime } from '../../runtime/module-session';
 import ModuleClientEntry from '../client-entry';
@@ -27,7 +28,12 @@ export function withModule(load: ModuleLoader, moduleId?: string, managedMetadat
     const parent = await (await getLayoutScopeRegistry()).parentFor(moduleId, params);
     const session = createModuleRuntime(app, load, id, { parent });
     try {
-      await session.runtime.load({ params, props: { searchParams }, signal: session.abort.signal });
+      await session.runtime.load(
+        getApplicationRuntime(app).scope.createContext(session.abort.signal, {
+          params,
+          props: { searchParams },
+        }),
+      );
       session.runtime.commit();
       const snapshot = captureModuleSnapshot(session.runtime, {
         managedMetadata,

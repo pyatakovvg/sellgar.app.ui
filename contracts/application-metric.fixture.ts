@@ -1,4 +1,11 @@
-import { ApplicationMetricInterface, Metric, MetricEvent, type MetricInterface, type MetricToken } from '../core';
+import {
+  ApplicationMetricInterface,
+  Metric,
+  MetricEvent,
+  type MetricInterface,
+  type MetricToken,
+  type RuntimeContextInterface,
+} from '../core';
 import { IsNumber, IsOptional, IsString } from 'class-validator';
 
 @MetricEvent('contract.event')
@@ -14,6 +21,13 @@ class ContractEvent {
 
 @Metric()
 class Adapter implements MetricInterface {
+  initialize(context: RuntimeContextInterface): void {
+    void context.app.lifecycle;
+    void context.session.phase;
+    void context.store;
+    void context.disposables;
+    void context.signal;
+  }
   track(_name: string, _payload: Readonly<Record<string, unknown>>): void {
     // Compile-only receiver used to verify the public metric contract.
   }

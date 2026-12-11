@@ -1,8 +1,7 @@
+import type { RuntimeContextInterface } from '../../../runtime/context/runtime-context';
 import type { RuntimeRetryOperation } from '../../../runtime/operation/runtime-retry';
 import { RequestExecutor } from '../../../application/request/request-executor';
-import type { ApplicationControllerInterface } from '../../../application/lifecycle/application-lifecycle';
 import { ApplicationReportDispatcherInterface } from '../../../application/reporting/application-report';
-import type { SessionRuntimeStateInterface } from '../../../application/session/session-runtime-state';
 import { Exception } from '../../../exception/contract/exception';
 import type { NavigationBlockerBoundary } from '../../../features/navigation-blocker/runtime/navigation-blocker-runtime';
 import type { ModuleExportResolverInterface } from '../../../module/resolution/module-export-resolver';
@@ -68,13 +67,10 @@ export interface RouterRuntimeActivationSnapshot {
   readonly phase: RouterRuntimeActivationPhase;
 }
 
-export interface RouterRuntimePrepareContext {
-  readonly app: ApplicationControllerInterface;
+export interface RouterRuntimePrepareContext extends RuntimeContextInterface {
   readonly blockersConfirmed?: boolean;
   readonly navigationOperation?: NavigationOperation;
   readonly onNavigationAccepted?: (navigation: NavigationState) => void;
-  readonly session: SessionRuntimeStateInterface;
-  readonly signal: AbortSignal;
 }
 
 type ActionPolicyRedirectDecision = Extract<
@@ -83,14 +79,12 @@ type ActionPolicyRedirectDecision = Extract<
 >;
 
 export interface RouterRuntimeExecutionContext {
-  readonly app: ApplicationControllerInterface;
   readonly applyActionRedirect: (decision: ActionPolicyRedirectDecision) => Promise<void>;
   readonly confirmNavigation?: (
     leavingBoundaries: readonly NavigationBlockerBoundary[],
     signal: AbortSignal,
   ) => Promise<boolean>;
   readonly recovery: RuntimeExceptionRecoveryOperations;
-  readonly session: SessionRuntimeStateInterface;
 }
 
 export type RouterRuntimePrepareResult<TPresentation = unknown> =
@@ -665,22 +659,16 @@ export class RouterRuntime<TPresentation = unknown> {
       throw new Error('Controller action принадлежит неактивному RouteRuntime.');
     }
 
-    const context: RouterRuntimePrepareContext = {
-      app: this.environment.execution.app,
-      session: this.environment.execution.session,
-      signal: execution.signal,
-    };
-
     for (const boundary of boundaries) {
       const decision =
         boundary.kind === 'router'
           ? await boundary.runtime.policyRunner.execute(
               boundary.runtime.definition.canMatch,
-              createPolicyContext(EMPTY_PARAMS, context, execution.signal),
+              createPolicyContext(EMPTY_PARAMS, this.routerScope, execution.signal),
             )
           : await boundary.entry.runtime.executePolicyBoundary(
               'canMatch',
-              createPolicyContext(boundary.entry.runtime.getParams(), context, execution.signal),
+              createPolicyContext(boundary.entry.runtime.getParams(), this.routerScope, execution.signal),
             );
 
       if (decision.type !== 'continue') {
@@ -696,7 +684,7 @@ export class RouterRuntime<TPresentation = unknown> {
 
       const decision = await boundary.entry.runtime.executePolicyBoundary(
         'canAction',
-        createPolicyContext(boundary.entry.runtime.getParams(), context, execution.signal),
+        createPolicyContext(boundary.entry.runtime.getParams(), this.routerScope, execution.signal),
       );
 
       if (decision.type !== 'continue') {
@@ -724,11 +712,7 @@ export class RouterRuntime<TPresentation = unknown> {
     await this.routerScope.get(RuntimeOperationCoordinator).run(async () => {
       const boundaries: ActivePolicyBoundary<TPresentation>[] = [];
       if (!this.collectActionPolicyPath(runtime, boundaries)) return;
-      const context: RouterRuntimePrepareContext = {
-        app: this.environment.execution.app,
-        session: this.environment.execution.session,
-        signal,
-      };
+      const context = this.routerScope.createContext(signal);
       const sessionRevision = context.session.revision;
       for (const boundary of boundaries) {
         if (signal.aborted || context.session.revision !== sessionRevision) return;
@@ -736,11 +720,11 @@ export class RouterRuntime<TPresentation = unknown> {
           boundary.kind === 'router'
             ? await boundary.runtime.policyRunner.execute(
                 boundary.runtime.definition.canMatch,
-                createPolicyContext(EMPTY_PARAMS, context, signal),
+                createPolicyContext(EMPTY_PARAMS, this.routerScope, signal),
               )
             : await boundary.entry.runtime.executePolicyBoundary(
                 'canMatch',
-                createPolicyContext(boundary.entry.runtime.getParams(), context, signal),
+                createPolicyContext(boundary.entry.runtime.getParams(), this.routerScope, signal),
               );
         if (signal.aborted || context.session.revision !== sessionRevision) return;
         if (decision.type !== 'continue') {
@@ -753,7 +737,7 @@ export class RouterRuntime<TPresentation = unknown> {
         ) {
           const decision = await boundary.entry.runtime.executePolicyBoundary(
             kind === 'action' || kind === 'controller' ? 'canAction' : 'canActivate',
-            createPolicyContext(boundary.entry.runtime.getParams(), context, signal),
+            createPolicyContext(boundary.entry.runtime.getParams(), this.routerScope, signal),
           );
           if (decision.type !== 'continue') {
             await this.applyActionPolicyDecision(boundary, decision);
@@ -863,7 +847,7 @@ export class RouterRuntime<TPresentation = unknown> {
 
       this.collectActivePolicyPath(boundaries);
 
-      const policyResult = await this.executeRefreshPolicies(boundaries, context, abortController.signal);
+      const policyResult = await this.executeRefreshPolicies(boundaries, abortController.signal);
 
       if (policyResult !== null) {
         if (policyResult.decision.type === 'redirect' || policyResult.decision.type === 'redirect-to-saved-location') {
@@ -927,7 +911,6 @@ export class RouterRuntime<TPresentation = unknown> {
 
   private async executeRefreshPolicies(
     boundaries: readonly ActivePolicyBoundary<TPresentation>[],
-    context: RouterRuntimePrepareContext,
     signal: AbortSignal,
   ): Promise<{
     readonly boundary: ActivePolicyBoundary<TPresentation>;
@@ -941,11 +924,11 @@ export class RouterRuntime<TPresentation = unknown> {
           boundary.kind === 'router'
             ? await boundary.runtime.policyRunner.execute(
                 boundary.runtime.definition[policyBoundary],
-                createPolicyContext(EMPTY_PARAMS, context, signal),
+                createPolicyContext(EMPTY_PARAMS, this.routerScope, signal),
               )
             : await boundary.entry.runtime.executePolicyBoundary(
                 policyBoundary,
-                createPolicyContext(boundary.entry.runtime.getParams(), context, signal),
+                createPolicyContext(boundary.entry.runtime.getParams(), this.routerScope, signal),
               );
 
         throwIfAborted(signal);
@@ -1300,14 +1283,16 @@ export class RouterRuntime<TPresentation = unknown> {
     if (
       !(await node.runtime.policyRunner.test(
         node.runtime.definition.canMatch,
-        createPolicyContext(EMPTY_PARAMS, context, signal),
+        createPolicyContext(EMPTY_PARAMS, this.routerScope, signal),
       ))
     ) {
       return false;
     }
 
     for (const entry of node.branch?.routes ?? []) {
-      if (!(await entry.runtime.testCanMatch(createPolicyContext(entry.runtime.getParams(), context, signal)))) {
+      if (
+        !(await entry.runtime.testCanMatch(createPolicyContext(entry.runtime.getParams(), this.routerScope, signal)))
+      ) {
         return false;
       }
     }
@@ -1323,7 +1308,7 @@ export class RouterRuntime<TPresentation = unknown> {
   ): Promise<PolicyBoundaryDecision> {
     const routerDecision = await node.runtime.policyRunner.execute(
       node.runtime.definition[boundary],
-      createPolicyContext(EMPTY_PARAMS, context, signal),
+      createPolicyContext(EMPTY_PARAMS, this.routerScope, signal),
     );
 
     if (routerDecision.type !== 'continue') return routerDecision;
@@ -1331,7 +1316,7 @@ export class RouterRuntime<TPresentation = unknown> {
     for (const entry of node.branch?.routes ?? []) {
       const routeDecision = await entry.runtime.executePolicyBoundary(
         boundary,
-        createPolicyContext(entry.runtime.getParams(), context, signal),
+        createPolicyContext(entry.runtime.getParams(), this.routerScope, signal),
       );
 
       if (routeDecision.type !== 'continue') return routeDecision;
@@ -1584,7 +1569,7 @@ export class RouterRuntime<TPresentation = unknown> {
     }
 
     if (policyBoundary === 'canMatch') {
-      terminalResult = await this.resolveAncestorPolicyBoundary(plans, result, context, abortController.signal);
+      terminalResult = await this.resolveAncestorPolicyBoundary(plans, result, abortController.signal);
       boundaryIndex = plans.indexOf(terminalResult.plan);
     }
 
@@ -2181,7 +2166,7 @@ export class RouterRuntime<TPresentation = unknown> {
     if (
       !(await plan.runtime.policyRunner.test(
         plan.runtime.definition.canMatch,
-        createPolicyContext(EMPTY_PARAMS, context, signal),
+        createPolicyContext(EMPTY_PARAMS, this.routerScope, signal),
       ))
     ) {
       return false;
@@ -2190,7 +2175,7 @@ export class RouterRuntime<TPresentation = unknown> {
     throwIfAborted(signal);
 
     for (const entry of plan.nextRoutes) {
-      if (!(await entry.runtime.testCanMatch(createPolicyContext(entry.resolved.params, context, signal)))) {
+      if (!(await entry.runtime.testCanMatch(createPolicyContext(entry.resolved.params, this.routerScope, signal)))) {
         return false;
       }
 
@@ -2232,7 +2217,7 @@ export class RouterRuntime<TPresentation = unknown> {
       cursor.active &&
       !(await plan.runtime.policyRunner.test(
         plan.runtime.definition.canMatch,
-        createPolicyContext(EMPTY_PARAMS, context, signal),
+        createPolicyContext(EMPTY_PARAMS, this.routerScope, signal),
       ))
     ) {
       return false;
@@ -2250,7 +2235,7 @@ export class RouterRuntime<TPresentation = unknown> {
         continue;
       }
 
-      if (!(await entry.runtime.testCanMatch(createPolicyContext(entry.resolved.params, context, signal)))) {
+      if (!(await entry.runtime.testCanMatch(createPolicyContext(entry.resolved.params, this.routerScope, signal)))) {
         return false;
       }
 
@@ -2271,7 +2256,7 @@ export class RouterRuntime<TPresentation = unknown> {
     if (plan.localChanged) {
       const routerDecision = await plan.runtime.policyRunner.execute(
         plan.runtime.definition.canMatch,
-        createPolicyContext(EMPTY_PARAMS, context, signal),
+        createPolicyContext(EMPTY_PARAMS, this.routerScope, signal),
       );
 
       throwIfAborted(signal);
@@ -2285,7 +2270,7 @@ export class RouterRuntime<TPresentation = unknown> {
       if (plan.policyRoutes.includes(entry)) {
         const routeDecision = await entry.runtime.executePolicyBoundary(
           'canMatch',
-          createPolicyContext(entry.resolved.params, context, signal),
+          createPolicyContext(entry.resolved.params, this.routerScope, signal),
         );
 
         throwIfAborted(signal);
@@ -2315,7 +2300,7 @@ export class RouterRuntime<TPresentation = unknown> {
   ): Promise<RouterPlanPolicyResult<TPresentation> | null> {
     throwIfAborted(signal);
 
-    const localResult = await this.executeLocalPlanPolicies(plan, boundary, context, signal);
+    const localResult = await this.executeLocalPlanPolicies(plan, boundary, signal);
 
     if (localResult) {
       return localResult;
@@ -2327,7 +2312,6 @@ export class RouterRuntime<TPresentation = unknown> {
   private async executeLocalPlanPolicies(
     plan: RouterTransitionPlan<TPresentation>,
     boundary: 'canActivate' | 'canMatch',
-    context: RouterRuntimePrepareContext,
     signal: AbortSignal,
   ): Promise<RouterPlanPolicyResult<TPresentation> | null> {
     throwIfAborted(signal);
@@ -2335,7 +2319,7 @@ export class RouterRuntime<TPresentation = unknown> {
     if (plan.localChanged) {
       const routerDecision = await plan.runtime.policyRunner.execute(
         plan.runtime.definition[boundary],
-        createPolicyContext(EMPTY_PARAMS, context, signal),
+        createPolicyContext(EMPTY_PARAMS, this.routerScope, signal),
       );
 
       throwIfAborted(signal);
@@ -2347,7 +2331,7 @@ export class RouterRuntime<TPresentation = unknown> {
       for (const entry of plan.policyRoutes) {
         const routeDecision = await entry.runtime.executePolicyBoundary(
           boundary,
-          createPolicyContext(entry.resolved.params, context, signal),
+          createPolicyContext(entry.resolved.params, this.routerScope, signal),
         );
 
         throwIfAborted(signal);
@@ -2364,14 +2348,13 @@ export class RouterRuntime<TPresentation = unknown> {
   private async executeRouteAncestorCanActivatePolicies(
     plan: RouterTransitionPlan<TPresentation>,
     boundaryEntry: RuntimeRouteEntry<TPresentation>,
-    context: RouterRuntimePrepareContext,
     signal: AbortSignal,
   ): Promise<RouterPlanPolicyResult<TPresentation> | null> {
     throwIfAborted(signal);
 
     const routerDecision = await plan.runtime.policyRunner.execute(
       plan.runtime.definition.canActivate,
-      createPolicyContext(EMPTY_PARAMS, context, signal),
+      createPolicyContext(EMPTY_PARAMS, this.routerScope, signal),
     );
 
     throwIfAborted(signal);
@@ -2389,7 +2372,7 @@ export class RouterRuntime<TPresentation = unknown> {
 
       const routeDecision = await entry.runtime.executePolicyBoundary(
         'canActivate',
-        createPolicyContext(entry.resolved.params, context, signal),
+        createPolicyContext(entry.resolved.params, this.routerScope, signal),
       );
 
       throwIfAborted(signal);
@@ -2430,14 +2413,13 @@ export class RouterRuntime<TPresentation = unknown> {
   private async resolveAncestorPolicyBoundary(
     plans: readonly RouterTransitionPlan<TPresentation>[],
     result: RouterPlanPolicyResult<TPresentation>,
-    context: RouterRuntimePrepareContext,
     signal: AbortSignal,
   ): Promise<RouterPlanPolicyResult<TPresentation>> {
     let terminalResult = result;
     const boundaryIndex = plans.indexOf(result.plan);
 
     for (const ancestorPlan of plans.slice(0, boundaryIndex)) {
-      const canActivateResult = await this.executeLocalPlanPolicies(ancestorPlan, 'canActivate', context, signal);
+      const canActivateResult = await this.executeLocalPlanPolicies(ancestorPlan, 'canActivate', signal);
 
       if (canActivateResult) {
         terminalResult = canActivateResult;
@@ -2449,7 +2431,6 @@ export class RouterRuntime<TPresentation = unknown> {
       const canActivateResult = await this.executeRouteAncestorCanActivatePolicies(
         terminalResult.plan,
         terminalResult.owner.entry,
-        context,
         signal,
       );
 
@@ -3284,14 +3265,9 @@ const findFirstAvailablePolicyBoundary = <TPresentation>(
 
 const createPolicyContext = (
   params: Readonly<Record<string, unknown>>,
-  context: RouterRuntimePrepareContext,
+  scope: RuntimeScope,
   signal: AbortSignal,
-): RouteRuntimeContextInterface => ({
-  app: context.app,
-  params,
-  session: context.session,
-  signal,
-});
+): RouteRuntimeContextInterface => scope.createContext(signal, { params });
 
 const createProviderContext = (scope: RuntimeScope, signal: AbortSignal) => ({
   params: {},

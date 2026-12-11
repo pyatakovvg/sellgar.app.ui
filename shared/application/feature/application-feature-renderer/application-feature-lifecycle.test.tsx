@@ -30,6 +30,7 @@ vi.mock('../../../../native/screen/rendering/screen-compositor', () => ({
 }));
 
 import { ApplicationScope } from '../../../../core/runtime/scope/kind/application-scope';
+import { installTestRuntimeContext } from '../../../../core/runtime/context/runtime-context/__test__/runtime-context.fixture';
 import type {
   ApplicationFeatureInterface,
   ApplicationFeatureToken,
@@ -122,7 +123,9 @@ const createSource = (features: readonly ApplicationFeatureToken[]) => {
     subscribe: () => () => undefined,
   } as unknown as RouterRuntime<ModuleMetadata>;
   const scope = new ApplicationScope();
-  scope.bindSession(new SessionRuntimeState());
+  const session = new SessionRuntimeState();
+  scope.bindSession(session);
+  installTestRuntimeContext(scope, { session });
   const featureInstances = scope.activateFeatures(features);
   return {
     featuresRuntime: new ApplicationFeaturesRuntime(scope, features, featureInstances),

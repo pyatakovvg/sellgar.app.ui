@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { Inject } from '../../../../core/di/injection/decorators';
-import { Provider, type ProviderPrepareContextInterface } from '../../../../core/runtime/provider/provider';
+import { Provider, type ProviderRuntimeContextInterface } from '../../../../core/runtime/provider/provider';
 import { WidgetPreloaderInterface } from '../../../../core/widget/service/widget-preloader';
 import { WidgetRuntimeRegistry } from '../../../../core/widget/runtime/widget-runtime-registry';
 import { Widget, WidgetDefinition } from '../../../../react/widget/declaration/widget';
@@ -126,7 +126,7 @@ test('Next startup waits for application-provider preload and retains one widget
   @Provider()
   class StartupProvider {
     constructor(@Inject(WidgetPreloaderInterface) private readonly widgets: WidgetPreloaderInterface) {}
-    prepare(context: ProviderPrepareContextInterface) {
+    prepare(context: ProviderRuntimeContextInterface) {
       return this.widgets.preload(context, GlobalWidget);
     }
     dispose() {}

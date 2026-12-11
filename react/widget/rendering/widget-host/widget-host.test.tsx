@@ -1,3 +1,4 @@
+import { installTestRuntimeContext } from '../../../../core/runtime/context/runtime-context/__test__/runtime-context.fixture.ts';
 import { render, screen, waitFor } from '@testing-library/react';
 import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
@@ -25,6 +26,7 @@ describe('WidgetHost', () => {
     class Token extends WidgetDefinition<TestWidgetProps> {}
     const scope = new ApplicationScope();
     scope.bindSession(new SessionRuntimeState());
+    installTestRuntimeContext(scope);
     const components = {};
     const tree = (props: TestWidgetProps) => (
       <ApplicationComponentsProvider components={components}>
@@ -59,6 +61,7 @@ describe('WidgetHost', () => {
     const scope = new ApplicationScope();
 
     scope.bindSession(new SessionRuntimeState());
+    installTestRuntimeContext(scope);
     const registry = scope.get(WidgetRuntimeRegistry);
     const acquire = vi.spyOn(registry, 'acquire');
     const createTree = (key: string): React.ReactNode => (

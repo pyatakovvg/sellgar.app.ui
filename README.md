@@ -37,35 +37,50 @@ Next Application предоставляет прикладной lifecycle и `g
 
 ## Контекст выполнения приложения
 
-`RuntimeContextInterface` предоставляет участнику runtime `app`, framework-состояние
-авторизации `session` и сигнал отмены `signal`. Публичный контракт `app` —
-`ApplicationControllerInterface`: `lifecycle` и `subscribe()` относятся к lifecycle,
-`location` и `subscribeLocation()` дают доступ к текущему корневому location.
-Подписка на location не вызывает listener сразу и возвращает функцию отписки.
+`RuntimeContextInterface` — единый контракт возможностей приложения для initializers,
+features, metrics, reporters, providers, controller operations, policies, requests и
+router bridges. Он предоставляет:
 
-Данные принадлежат существующему application runtime; контекст не создаёт store
-или второй источник состояния. До первого принятого location значение равно
-`null`. Каждый принятый location содержит непрозрачный для core `state` от bridge
-или навигации. Вложенный route scope может иметь собственный staged location,
-но `context.app.location` всегда читает корневое состояние своего приложения.
+- `app`: `ApplicationControllerInterface`, состояние lifecycle и корневой location;
+- `session`: framework-состояние авторизации;
+- `store`: `ApplicationStoreInterface` (`get`, `getMany`, `has`, `set`, `setMany`,
+  `delete`, `clear`);
+- `disposables`: реестр cleanup времени жизни приложения;
+- `signal`: сигнал отмены конкретной операции.
 
-Framework передаёт `ApplicationReporterContextInterface` в `initialize(context)` и
-`report(report, context)` обработчика `ApplicationReportHandlerInterface`.
-Он расширяет `RuntimeContextInterface` полем `store` с полным контрактом
-`ApplicationStoreInterface`: `get`, `getMany`, `has`, `set`, `setMany`, `delete`, `clear`.
-Это тот же store application scope, доступный через DI; отдельного хранилища
-или копии данных для репортёра нет. Изменения store видны приложению и репортёру
-в обе стороны; разные приложения получают разные экземпляры store.
-Репортёр получает тот же объект приложения, что policies и initializers,
-без внедрения приложения через DI. Сигнал контекста репортёра принадлежит
-lifecycle приложения и отменяется при его освобождении. Отчёты cleanup продолжают
-доставляться после отмены сигнала, пока обработчики не освобождены.
+Application runtime один раз связывает общие возможности и формирует контексты
+через одну внутреннюю фабрику. Все участники одного приложения получают одинаковые
+ссылки `app`, `session`, `store`, `disposables`, в том числе экземпляры, доступные
+через DI. Разные приложения изолированы. Фабрика создаёт неизменяемый контекст с
+сигналом владельца операции: signal receiver метрик, загрузки feature, action,
+request или provider сохраняет своё время жизни. Отмена одной операции не меняет
+контекст другой. `disposables` не заменяет локальные cleanup провайдеров,
+контроллеров и feature: они остаются у своих runtime-владельцев.
 
-Контекст предоставляет доступ к актуальному состоянию при чтении. Это относится
-и к ранним отчётам, доставляемым после инициализации обработчиков; контекст не
-сохраняет исторический снимок для каждого сообщения. `ApplicationReport.context`
-остаётся явно переданными данными конкретного отчёта. Framework не копирует
-application state в отчёт и не отправляет его внешнему получателю автоматически.
+Параметры операции дополняют общий контракт: route добавляет `params`, provider —
+`params` и `props`, controller — свои аргументы, bridge — navigation ports.
+Они не переопределяют общие возможности приложения. Внутренние scope и DI container
+в публичный контекст не входят.
+
+`app.lifecycle` и `app.subscribe()` описывают lifecycle, `app.location` и
+`app.subscribeLocation()` — текущий корневой location. Подписка не вызывает
+listener сразу и возвращает функцию отписки. До первого принятого location
+значение равно `null`. Каждый принятый location содержит непрозрачный для core
+`state` от bridge или навигации. Вложенный route scope может иметь собственный
+staged location, но `context.app.location` читает корневое состояние приложения.
+
+Контекст предоставляет актуальные данные при чтении, а не исторический снимок.
+Это относится и к ранним отчётам, доставленным после инициализации обработчиков.
+`ApplicationReport.context` остаётся явно переданными данными конкретного отчёта.
+Репортёр получает общий контекст в `initialize(context)` и `report(report, context)`.
+Его signal принадлежит lifecycle приложения. Отчёты cleanup доставляются после
+отмены сигнала до освобождения обработчиков. Framework не копирует состояние в
+отчёт и не отправляет его внешнему получателю автоматически.
+
+FSM bridge передаёт общий контекст источнику вторым аргументом
+`subscribe(listener, context)`. Источник может записать свои данные в
+`context.store` до подготовки и публикации snapshot; репортёр читает их через тот
+же store. Framework не выбирает ключи или содержимое таких записей.
 
 ## Проверка пакета
 
@@ -285,7 +300,7 @@ Application. API наследуется React/Native/FSM и доступен в 
 class StartupProvider implements ProviderInterface {
   constructor(@Inject(WidgetPreloaderInterface) private readonly widgets: WidgetPreloaderInterface) {}
 
-  prepare(context: ProviderPrepareContextInterface) {
+  prepare(context: ProviderRuntimeContextInterface) {
     return this.widgets.preload(context, GlobalWidget);
   }
 

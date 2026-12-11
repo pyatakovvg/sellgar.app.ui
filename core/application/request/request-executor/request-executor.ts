@@ -1,4 +1,5 @@
 import { Inject, Injectable, Optional } from '../../../di/injection/decorators';
+import { RuntimeContextFactory, type RuntimeContextInterface } from '../../../runtime/context/runtime-context';
 import { ApplicationReportDispatcherInterface } from '../../reporting/application-report';
 import { isHttpException, type HttpException } from '../../../http/exception/http-exception';
 import { reportRuntimeFailure } from '../../../runtime/failure/runtime-failure';
@@ -16,10 +17,6 @@ import {
 
 export type RequestMode = 'parallel' | 'sequential';
 
-export interface RequestExecutionContext {
-  readonly signal: AbortSignal;
-}
-
 export interface RequestExecutionOptions {
   readonly cancelPrevious?: boolean;
   readonly mode?: RequestMode;
@@ -29,7 +26,7 @@ export interface RequestExecutionOptions {
   readonly signal?: AbortSignal;
 }
 
-export type RequestOperation<T, TContext extends RequestExecutionContext = RequestExecutionContext> = (
+export type RequestOperation<T, TContext extends RuntimeContextInterface = RuntimeContextInterface> = (
   context: TContext,
 ) => Promise<T>;
 
@@ -70,7 +67,7 @@ const DEFAULT_MODE: RequestMode = 'parallel';
 
 @Injectable()
 export class RequestExecutor implements RequestExecutorInterface {
-  private readonly chain = new RequestExecutionChain(this.submit.bind(this), RequestInterceptorPipeline.initial());
+  private readonly chain: RequestExecutionChain<RequestInterceptorContext>;
   private readonly activeSequentialKeys = new Set<string>();
   private readonly activeTasks = new Set<ExecutionTask>();
   private readonly pendingTasks: ExecutionTask[] = [];
@@ -82,13 +79,17 @@ export class RequestExecutor implements RequestExecutorInterface {
   constructor(
     @Inject(SessionRuntimeStateInterface)
     private readonly session: SessionRuntimeStateInterface,
+    @Inject(RuntimeContextFactory)
+    private readonly contextFactory: RuntimeContextFactory,
     @Inject(SessionExpirationNotifierInterface)
     @Optional()
     private readonly expirationNotifier?: SessionExpirationNotifierInterface,
     @Inject(ApplicationReportDispatcherInterface)
     @Optional()
     private readonly reporter?: ApplicationReportDispatcherInterface,
-  ) {}
+  ) {
+    this.chain = new RequestExecutionChain(this.submit.bind(this), RequestInterceptorPipeline.initial(contextFactory));
+  }
 
   get request(): RequestInterceptorRegistration {
     return this.chain.request;
@@ -111,7 +112,7 @@ export class RequestExecutor implements RequestExecutorInterface {
       throw new Error('Операция запроса обязательна.');
     }
 
-    return this.submit(options, ({ signal }) => operation({ signal }));
+    return this.submit(options, operation);
   }
 
   cancelScope(scope: string): void {
@@ -295,8 +296,7 @@ export class RequestExecutor implements RequestExecutorInterface {
   }
 
   private executeOperation<T>(task: ExecutionTask<T>): Promise<T> {
-    const context = Object.freeze({
-      signal: task.signal,
+    const context = this.contextFactory.create(task.signal, {
       options: Object.freeze({
         ...task.options,
         queueKey: task.options.queueKey ?? undefined,
@@ -354,7 +354,7 @@ export class RequestExecutor implements RequestExecutorInterface {
 
     try {
       if (this.session.phase === 'authenticated') {
-        await this.expirationNotifier?.notify({ error, signal });
+        await this.expirationNotifier?.notify(this.contextFactory.create(signal, { error }));
       }
     } catch (cause) {
       if (this.reporter) {

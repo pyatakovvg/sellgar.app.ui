@@ -1,6 +1,7 @@
-import type { RequestExecutionContext, RequestExecutionOptions } from '../request-executor';
+import type { RuntimeContextInterface } from '../../../runtime/context/runtime-context';
+import type { RequestExecutionOptions } from '../request-executor';
 
-export interface RequestInterceptorContext extends RequestExecutionContext {
+export interface RequestInterceptorContext extends RuntimeContextInterface {
   readonly options: Readonly<RequestExecutionOptions>;
 }
 

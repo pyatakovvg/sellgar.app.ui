@@ -11,7 +11,7 @@ import {
   type BindingRegistryInterface,
   type ApplicationFeatureInterface,
   type ProviderInterface,
-  type ProviderPrepareContextInterface,
+  type ProviderRuntimeContextInterface,
 } from '../../../../core';
 import {
   Application,
@@ -75,7 +75,7 @@ describe('FSM application widget preload', () => {
     @Provider()
     class Preload implements ProviderInterface {
       constructor(@Inject(WidgetPreloaderInterface) private readonly widgets: WidgetPreloaderInterface) {}
-      prepare(context: ProviderPrepareContextInterface) {
+      prepare(context: ProviderRuntimeContextInterface) {
         return this.widgets.preload(context, Child);
       }
       dispose() {}

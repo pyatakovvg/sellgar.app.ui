@@ -1,18 +1,19 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Controller } from '../../../../core/controller/contract/controller';
+import { Controller, type ControllerArgs } from '../../../../core/controller/contract/controller';
 import { Inject } from '../../../../core/di/injection/decorators';
 import { UseBindings } from '../../../../core/di/composition/use-bindings';
 import type { BindingRegistryInterface } from '../../../../core/di/binding/binding-registry';
 import { Layout } from '../../../../react/layout/declaration/layout';
 import { Module } from '../../../../react/module/declaration/module';
-import { Application, startApplication } from '../../../application/lifecycle/application';
+import { Application, getApplicationRuntime, startApplication } from '../../../application/lifecycle/application';
 import { captureModuleSnapshot, createModuleRuntime } from '../../../module/runtime/module-session';
 import { ClientModule } from '../../../module/runtime/client-module';
 import { LayoutScopeRegistry } from './layout-scope-registry';
 
 function fixture() {
   const events: string[] = [];
+  const contexts: ControllerArgs[] = [];
   let siteLoads = 0;
   let sectionLoads = 0;
   const state = { site: 0, section: 0, alive: true };
@@ -22,19 +23,20 @@ function fixture() {
     abstract alive: boolean;
   }
   abstract class SiteToken {
-    abstract loader(): unknown;
+    abstract loader(context: ControllerArgs): unknown;
   }
   abstract class SectionToken {
-    abstract loader(): unknown;
+    abstract loader(context: ControllerArgs): unknown;
   }
   abstract class PageToken {
-    abstract loader(): unknown;
+    abstract loader(context: ControllerArgs): unknown;
     abstract increment(): number;
   }
 
   @Controller()
   class SiteController {
-    loader() {
+    loader(context: ControllerArgs) {
+      contexts.push(context);
       siteLoads++;
       return { title: 'site' };
     }
@@ -56,7 +58,8 @@ function fixture() {
   @Controller()
   class SectionController {
     constructor(@Inject(SharedToken) private readonly shared: SharedToken) {}
-    loader() {
+    loader(context: ControllerArgs) {
+      contexts.push(context);
       sectionLoads++;
       return { site: this.shared.site };
     }
@@ -77,7 +80,8 @@ function fixture() {
   @Controller()
   class PageController {
     constructor(@Inject(SharedToken) private readonly shared: SharedToken) {}
-    loader() {
+    loader(context: ControllerArgs) {
+      contexts.push(context);
       return { inherited: this.shared.site };
     }
     increment() {
@@ -111,7 +115,16 @@ function fixture() {
       paramKeys: ['sectionId', 'id'],
     },
   };
-  return { entries, events, state, PageToken, SiteToken, SectionToken, loads: () => ({ siteLoads, sectionLoads }) };
+  return {
+    entries,
+    events,
+    contexts,
+    state,
+    PageToken,
+    SiteToken,
+    SectionToken,
+    loads: () => ({ siteLoads, sectionLoads }),
+  };
 }
 
 test('parallel page/layout rendering shares each parent scope and filters descendant params from layout cache keys', async () => {
@@ -128,10 +141,19 @@ test('parallel page/layout rendering shares each parent scope and filters descen
   assert.deepEqual(value.loads(), { siteLoads: 1, sectionLoads: 1 });
   assert.deepEqual(section.runtime.getParams(), { sectionId: 'one' });
   const page = createModuleRuntime(app, value.entries.page.load, 'page-render', { parent: section });
-  await page.runtime.load({ params: {}, props: {}, signal: page.abort.signal });
+  await page.runtime.load(getApplicationRuntime(app).scope.createContext(page.abort.signal, { params: {}, props: {} }));
   page.runtime.commit();
   assert.equal(page.runtime.invoke(value.PageToken, 'increment', []), 1);
   assert.equal(value.state.site, 1);
+  const context = getApplicationRuntime(app).scope.createContext(page.abort.signal);
+  assert.equal(value.contexts.length, 3);
+  for (const current of value.contexts) {
+    assert.equal(current.app, app);
+    assert.equal(current.session, context.session);
+    assert.equal(current.store, context.store);
+    assert.equal(current.disposables, context.disposables);
+    assert.equal(Object.isFrozen(current), true);
+  }
   await app.dispose();
   assert.deepEqual(value.events, ['page.dispose', 'section.dispose', 'site.dispose']);
 });
@@ -154,7 +176,9 @@ test('browser layouts hydrate independently and a page inherits their live DI sc
   const site = await registry.ensure('site', {});
   const section = await registry.ensure('section', { sectionId: 'one' });
   const page = createModuleRuntime(server, value.entries.page.load, 'page', { parent: section });
-  await page.runtime.load({ params: {}, props: {}, signal: page.abort.signal });
+  await page.runtime.load(
+    getApplicationRuntime(server).scope.createContext(page.abort.signal, { params: {}, props: {} }),
+  );
   page.runtime.commit();
   const snapshot = (session: typeof page, kind: 'module' | 'layout') =>
     captureModuleSnapshot(session.runtime, {

@@ -1,3 +1,4 @@
+import { installTestRuntimeContext } from '../../../runtime/context/runtime-context/__test__/runtime-context.fixture.ts';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { SessionRuntimeState } from '../../../application/session/session-runtime-state';
@@ -23,14 +24,14 @@ describe('WidgetPreloader', () => {
     const ownerScope = new ApplicationScope();
 
     ownerScope.bindSession(new SessionRuntimeState());
+    installTestRuntimeContext(ownerScope);
 
     const preloader = new WidgetPreloader(registry);
     const context = bindProviderScope(
-      {
+      ownerScope.createContext(new AbortController().signal, {
         params: {},
         props: {},
-        signal: new AbortController().signal,
-      },
+      }),
       ownerScope,
     );
     const cleanup = await preloader.preload(context, PreloadedWidget, {
@@ -64,14 +65,14 @@ describe('WidgetPreloader', () => {
     const ownerScope = new ApplicationScope();
 
     ownerScope.bindSession(new SessionRuntimeState());
+    installTestRuntimeContext(ownerScope);
 
     const preloader = new WidgetPreloader(registry);
     const context = bindProviderScope(
-      {
+      ownerScope.createContext(new AbortController().signal, {
         params: {},
         props: {},
-        signal: new AbortController().signal,
-      },
+      }),
       ownerScope,
     );
     const firstCleanup = await preloader.preload(context, PreloadedWidget, {

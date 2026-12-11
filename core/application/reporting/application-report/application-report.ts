@@ -1,6 +1,5 @@
 import type { DependencyConstructor } from '../../../di/binding/binding-builder';
 import type { RuntimeContextInterface } from '../../../runtime/context/runtime-context';
-import type { ApplicationStoreInterface } from '../../store/application-store';
 
 export type ApplicationReportLevel = 'debug' | 'info' | 'warning' | 'error';
 
@@ -20,14 +19,10 @@ export interface ApplicationReport extends ApplicationErrorReportInput {
   readonly reportedAt: number;
 }
 
-export interface ApplicationReporterContextInterface extends RuntimeContextInterface {
-  readonly store: ApplicationStoreInterface;
-}
-
 export interface ApplicationReportHandlerInterface {
-  initialize?(context: ApplicationReporterContextInterface): void | Promise<void>;
+  initialize?(context: RuntimeContextInterface): void | Promise<void>;
 
-  report(report: ApplicationReport, context: ApplicationReporterContextInterface): void | Promise<void>;
+  report(report: ApplicationReport, context: RuntimeContextInterface): void | Promise<void>;
 
   dispose?(): void | Promise<void>;
 }

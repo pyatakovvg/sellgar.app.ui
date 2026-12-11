@@ -2,6 +2,7 @@ import type { NavigateServiceInterface } from '../../service/navigate-service';
 import type { NavigationRequest } from '../../service/navigation-request';
 import type { RouterDeclaration } from '../../declaration/router';
 import type { NavigationState } from '../../runtime/navigation-state';
+import type { RuntimeContextInterface } from '../../../runtime/context/runtime-context';
 
 export interface RouterBridgeLocationInterface {
   readonly address: readonly string[];
@@ -34,7 +35,7 @@ export interface RouterBridgeRestoreContextInterface {
   readonly blockersConfirmed: boolean;
 }
 
-export interface RouterBridgeInitializeContextInterface {
+export interface RouterBridgeInitializeContextInterface extends RuntimeContextInterface {
   readonly back: () => Promise<boolean>;
   readonly cancelNavigation: () => boolean;
   readonly confirm: (location: RouterBridgeLocationInterface, signal: AbortSignal) => Promise<boolean>;
@@ -47,14 +48,12 @@ export interface RouterBridgeInitializeContextInterface {
   ) => Promise<boolean>;
   readonly router: RouterDeclaration;
   readonly shouldBlockUnload: () => boolean;
-  readonly signal: AbortSignal;
 }
 
-export interface RouterBridgeCommitContextInterface {
+export interface RouterBridgeCommitContextInterface extends RuntimeContextInterface {
   readonly history: RouterBridgeHistoryEntryInterface;
   /** Preserve the attempted external location, or apply the complete resolved navigation target. */
   readonly locationAction: RouterBridgeLocationAction;
-  readonly signal: AbortSignal;
   readonly source: RouterBridgeNavigationSource;
 }
 

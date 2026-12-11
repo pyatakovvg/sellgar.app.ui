@@ -1,3 +1,4 @@
+import { installTestRuntimeContext } from '../../../../core/runtime/context/runtime-context/__test__/runtime-context.fixture.ts';
 import { render, screen, waitFor } from '@testing-library/react';
 import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
@@ -116,6 +117,7 @@ describe('RouterHost', () => {
 
 const createRouteRuntime = (route: Route): RouteActivationRuntime<ModuleMetadata> => {
   const scope = new ApplicationScope();
+  installTestRuntimeContext(scope);
   const snapshot = Object.freeze({ exception: null, phase: 'active' as const });
 
   return {

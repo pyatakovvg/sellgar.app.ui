@@ -1,3 +1,4 @@
+import type { RuntimeContextInterface } from '../../../runtime/context/runtime-context';
 import { describe, expect, it, vi } from 'vitest';
 
 import { createModuleRuntimeDefinition } from '../../../module/contract/module-runtime-definition';
@@ -24,7 +25,6 @@ import type { RouteRuntimeContextInterface } from '../../../router/runtime/route
 import { NavigateServiceInterface } from '../../../router/service/navigate-service';
 import { Initializer } from '../../initializer/application-initializer';
 import type {
-  ApplicationInitializerContextInterface,
   ApplicationInitializerInterface,
   ApplicationInitializerToken,
 } from '../../initializer/application-initializer';
@@ -83,7 +83,7 @@ class TestModule {}
 
 @Initializer()
 class AuthenticateInitializer implements ApplicationInitializerInterface {
-  execute(context: ApplicationInitializerContextInterface): void {
+  execute(context: RuntimeContextInterface): void {
     context.session.setAuthenticated();
   }
 }
@@ -92,7 +92,7 @@ class AuthenticateInitializer implements ApplicationInitializerInterface {
 class ResolveAnonymousSessionInitializer implements ApplicationInitializerInterface {
   constructor(@Inject(RequestExecutorInterface) private readonly requests: RequestExecutorInterface) {}
 
-  async execute(context: ApplicationInitializerContextInterface): Promise<void> {
+  async execute(context: RuntimeContextInterface): Promise<void> {
     try {
       await this.requests.run({ scope: 'profile:get' }, async () => {
         throw new UnauthorizedException({ title: 'Unauthorized' });

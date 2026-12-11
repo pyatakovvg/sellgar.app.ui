@@ -1,3 +1,5 @@
+import { installTestRuntimeContext } from '../../context/runtime-context/__test__/runtime-context.fixture.ts';
+import type { RuntimeContextInterface } from '../../context/runtime-context';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import type { BindingModuleInterface } from '../../../di/binding/binding-module';
@@ -5,12 +7,7 @@ import type { BindingRegistryInterface } from '../../../di/binding/binding-regis
 import { UseBindings } from '../../../di/composition/use-bindings';
 import { Inject } from '../../../di/injection/decorators';
 import type { ProviderToken } from '../provider-token';
-import {
-  Provider,
-  type ProviderActivateContextInterface,
-  ProviderInterface,
-  type ProviderInitializeContextInterface,
-} from '../provider';
+import { Provider, ProviderInterface } from '../provider';
 import { ApplicationScope } from '../../scope/kind/application-scope';
 import { ModuleScope } from '../../scope/kind/module-scope';
 import { ProviderPipeline, type ProviderPipelineContext } from './provider-pipeline.ts';
@@ -24,8 +21,58 @@ describe('ProviderPipeline', () => {
     RetainedLifecycleProvider.events = [];
   });
 
+  it('preserves common application capabilities and the operation signal through every runtime hook', async () => {
+    const contexts: RuntimeContextInterface[] = [];
+    let cleanupCount = 0;
+    @Provider()
+    class ContextProvider {
+      initialize(context: RuntimeContextInterface): void {
+        contexts.push(context);
+      }
+      prepare(context: RuntimeContextInterface): () => void {
+        contexts.push(context);
+        return () => {
+          cleanupCount += 1;
+        };
+      }
+      activate(context: RuntimeContextInterface): void {
+        contexts.push(context);
+      }
+      revalidate(context: RuntimeContextInterface): void {
+        contexts.push(context);
+      }
+      dispose(): void {}
+    }
+    const applicationScope = new ApplicationScope();
+    const applicationContext = installTestRuntimeContext(applicationScope);
+    const scope = new ModuleScope(applicationScope);
+    const operation = new AbortController();
+    const pipeline = new ProviderPipeline(scope, [ContextProvider], createOwner('context'));
+    const context = createContext(scope, operation.signal);
+    await prepareAndCommit(pipeline, context);
+    await pipeline.revalidate(context);
+    expect(contexts).toHaveLength(4);
+    for (const current of contexts) {
+      expect(current.app).toBe(applicationContext.app);
+      expect(current.session).toBe(applicationContext.session);
+      expect(current.store).toBe(applicationContext.store);
+      expect(current.disposables).toBe(applicationContext.disposables);
+      expect(current.signal).toBe(operation.signal);
+    }
+    operation.abort();
+    expect(contexts.every((current) => current.signal.aborted)).toBe(true);
+    expect(applicationContext.signal.aborted).toBe(false);
+    expect(cleanupCount).toBe(0);
+    await pipeline.dispose();
+    expect(cleanupCount).toBe(1);
+    scope.dispose();
+    await applicationScope.disposeProviders();
+    applicationScope.dispose();
+  });
+
   it('keeps one provider instance through retained and focused periods', async () => {
     const applicationScope = new ApplicationScope();
+    installTestRuntimeContext(applicationScope);
     const scope = new ModuleScope(applicationScope);
     const pipeline = new ProviderPipeline(scope, [RetainedLifecycleProvider], createOwner('retained'));
     const context = createContext(scope);
@@ -56,6 +103,7 @@ describe('ProviderPipeline', () => {
 
   it('shares one application-lifetime instance and activates it by reference-counted leases', async () => {
     const applicationScope = new ApplicationScope();
+    installTestRuntimeContext(applicationScope);
     const firstScope = new ModuleScope(applicationScope);
     const secondScope = new ModuleScope(applicationScope);
     const first = new ProviderPipeline(firstScope, [ApplicationLifetimeProvider], createOwner('first'));
@@ -100,6 +148,7 @@ describe('ProviderPipeline', () => {
 
   it('creates independent runtime-lifetime instances for different owner pipelines', async () => {
     const applicationScope = new ApplicationScope();
+    installTestRuntimeContext(applicationScope);
     const firstScope = new ModuleScope(applicationScope);
     const secondScope = new ModuleScope(applicationScope);
     const first = new ProviderPipeline(firstScope, [RuntimeLifetimeProvider], createOwner('first'));
@@ -119,6 +168,7 @@ describe('ProviderPipeline', () => {
 
   it('resolves runtime provider dependencies from the owning runtime scope', async () => {
     const applicationScope = new ApplicationScope();
+    installTestRuntimeContext(applicationScope);
     const scope = new ModuleScope(applicationScope);
 
     scope.activate(LocalProviderOwner);
@@ -134,6 +184,7 @@ describe('ProviderPipeline', () => {
 
   it('tracks activation even when activate does not return a cleanup', async () => {
     const applicationScope = new ApplicationScope();
+    installTestRuntimeContext(applicationScope);
     const scope = new ModuleScope(applicationScope);
     const pipeline = new ProviderPipeline(scope, [RuntimeLifetimeProvider], createOwner('active'));
     const context = createContext(scope);
@@ -153,6 +204,7 @@ describe('ProviderPipeline', () => {
 
   it('waits for every concurrent prepare before cleaning a failed candidate', async () => {
     const applicationScope = new ApplicationScope();
+    installTestRuntimeContext(applicationScope);
     const scope = new ModuleScope(applicationScope);
     const deferred = createDeferred<void>();
 
@@ -191,6 +243,7 @@ describe('ProviderPipeline', () => {
 
   it('waits for an in-flight preparation before discarding its cleanup', async () => {
     const applicationScope = new ApplicationScope();
+    installTestRuntimeContext(applicationScope);
     const scope = new ModuleScope(applicationScope);
     const deferred = createDeferred<void>();
 
@@ -213,6 +266,7 @@ describe('ProviderPipeline', () => {
 
   it('rejects hooks unavailable for application lifetime', () => {
     const applicationScope = new ApplicationScope();
+    installTestRuntimeContext(applicationScope);
     const scope = new ModuleScope(applicationScope);
 
     expect(() => new ProviderPipeline(scope, [UnsupportedApplicationProvider], createOwner('invalid'))).toThrow(
@@ -227,6 +281,7 @@ describe('ProviderPipeline', () => {
 
   it('rejects a provider without mandatory dispose', () => {
     const applicationScope = new ApplicationScope();
+    installTestRuntimeContext(applicationScope);
     const scope = new ModuleScope(applicationScope);
     const token = MissingDisposeProvider as unknown as ProviderToken;
 
@@ -267,13 +322,13 @@ class ApplicationLifetimeProvider implements ProviderInterface {
     ApplicationLifetimeProvider.instances++;
   }
 
-  initialize(context: ProviderInitializeContextInterface): () => void {
+  initialize(context: RuntimeContextInterface): () => void {
     ApplicationLifetimeProvider.events.push('initialize');
     ApplicationLifetimeProvider.signals.push(context.signal);
     return () => ApplicationLifetimeProvider.events.push('initialize.cleanup');
   }
 
-  activate(context: ProviderActivateContextInterface): () => void {
+  activate(context: RuntimeContextInterface): () => void {
     ApplicationLifetimeProvider.events.push('activate');
     ApplicationLifetimeProvider.signals.push(context.signal);
     return () => ApplicationLifetimeProvider.events.push('activate.cleanup');

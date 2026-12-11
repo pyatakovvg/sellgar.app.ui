@@ -11,10 +11,42 @@ import { isRuntimeInterruption } from '../../../runtime/operation/runtime-interr
 import type { SessionExpirationNotifierInterface } from '../../session/session-expiration-notifier';
 import { SessionRuntimeState } from '../../session/session-runtime-state';
 import { RequestExecutor } from './request-executor.ts';
+import { RuntimeContextFactory } from '../../../runtime/context/runtime-context';
+import { createTestRuntimeContext } from '../../../runtime/context/runtime-context/__test__/runtime-context.fixture';
 
 describe('RequestExecutor', () => {
+  it('gives session expiration notification the common context and an independent recovery signal', async () => {
+    const application = createTestRuntimeContext();
+    application.session.setAuthenticated();
+    const error = new UnauthorizedException({ title: 'expired' });
+    const notification = createDeferred<void>();
+    const notify = vi.fn<SessionExpirationNotifierInterface['notify']>(() => notification.promise);
+    const executor = new RequestExecutor(application.session, new RuntimeContextFactory(application), { notify });
+    let requestSignal!: AbortSignal;
+    void executor.run(async ({ signal }) => {
+      requestSignal = signal;
+      throw error;
+    });
+    await vi.waitFor(() => expect(notify).toHaveBeenCalledOnce());
+    const context = notify.mock.calls[0]![0];
+    expect(context.error).toBe(error);
+    expect(context.app).toBe(application.app);
+    expect(context.session).toBe(application.session);
+    expect(context.store).toBe(application.store);
+    expect(context.disposables).toBe(application.disposables);
+    expect(context.signal).not.toBe(requestSignal);
+    expect(context.signal).not.toBe(application.signal);
+    expect(requestSignal.aborted).toBe(true);
+    expect(context.signal.aborted).toBe(false);
+    executor.cancelAll();
+    expect(context.signal.aborted).toBe(true);
+    expect(application.signal.aborted).toBe(false);
+    notification.resolve();
+    await vi.waitFor(() => expect(application.session.phase).toBe('anonymous'));
+  });
+
   it('cancels an uncooperative request and releases its sequential key before its late response', async () => {
-    const executor = new RequestExecutor(new SessionRuntimeState());
+    const executor = createRequestExecutor(new SessionRuntimeState());
     const abort = new AbortController();
     const finish = createDeferred<string>();
     const signals: AbortSignal[] = [];
@@ -42,7 +74,7 @@ describe('RequestExecutor', () => {
   });
 
   it('removes a cancelled queued request without cancelling an active request', async () => {
-    const executor = new RequestExecutor(new SessionRuntimeState());
+    const executor = createRequestExecutor(new SessionRuntimeState());
     const finish = createDeferred<string>();
     const abort = new AbortController();
     const first = executor.run({ queueKey: 'shared', mode: 'sequential' }, () => finish.promise);
@@ -57,7 +89,7 @@ describe('RequestExecutor', () => {
   });
 
   it('does not cancel existing work for a pre-aborted cancelPrevious caller', async () => {
-    const executor = new RequestExecutor(new SessionRuntimeState());
+    const executor = createRequestExecutor(new SessionRuntimeState());
     const finish = createDeferred<string>();
     let runningSignal!: AbortSignal;
     const first = executor.run({ scope: 'same' }, ({ signal }) => {
@@ -77,7 +109,7 @@ describe('RequestExecutor', () => {
   it('keeps cancellation terminal when an active operation resolves after abort', async () => {
     const session = new SessionRuntimeState();
     const operation = createDeferred<string>();
-    const executor = new RequestExecutor(session);
+    const executor = createRequestExecutor(session);
     const resultPromise = executor.run({ scope: 'test' }, () => operation.promise);
 
     executor.cancelScope('test');
@@ -103,7 +135,7 @@ describe('RequestExecutor', () => {
         return notification.promise;
       }),
     } as SessionExpirationNotifierInterface;
-    const executor = new RequestExecutor(session, notifier);
+    const executor = createRequestExecutor(session, notifier);
 
     session.setAuthenticated();
 
@@ -134,7 +166,7 @@ describe('RequestExecutor', () => {
     const session = new SessionRuntimeState();
     const notification = createDeferred<void>();
     const notifier = { notify: vi.fn(() => notification.promise) } as SessionExpirationNotifierInterface;
-    const executor = new RequestExecutor(session, notifier);
+    const executor = createRequestExecutor(session, notifier);
     const error = new UnauthorizedException({ title: 'Unauthorized' });
 
     session.setAuthenticated();
@@ -160,7 +192,7 @@ describe('RequestExecutor', () => {
   it('contains an unknown-session 401 inside application session recovery', async () => {
     const session = new SessionRuntimeState();
     const notifier = { notify: vi.fn() } as unknown as SessionExpirationNotifierInterface;
-    const executor = new RequestExecutor(session, notifier);
+    const executor = createRequestExecutor(session, notifier);
     const settled = vi.fn();
 
     const result = executor.run(() => Promise.reject(new UnauthorizedException({ title: 'Unauthorized' })));
@@ -175,7 +207,7 @@ describe('RequestExecutor', () => {
   it('does not expose a protected-session 401 to controller catch blocks', async () => {
     const session = new SessionRuntimeState();
     const notifier = { notify: vi.fn() } as unknown as SessionExpirationNotifierInterface;
-    const executor = new RequestExecutor(session, notifier);
+    const executor = createRequestExecutor(session, notifier);
     const caught = vi.fn();
 
     session.setAuthenticated();
@@ -202,7 +234,7 @@ describe('RequestExecutor', () => {
 
   it('actively completes an action guard when a protected session expires', async () => {
     const session = new SessionRuntimeState();
-    const executor = new RequestExecutor(session);
+    const executor = createRequestExecutor(session);
     const caught = vi.fn();
 
     session.setAuthenticated();
@@ -229,7 +261,7 @@ describe('RequestExecutor', () => {
 
   it('interrupts an older protected action when logout wins the race with its 401', async () => {
     const session = new SessionRuntimeState();
-    const executor = new RequestExecutor(session);
+    const executor = createRequestExecutor(session);
     const releaseResponse = createDeferred<void>();
 
     session.setAuthenticated();
@@ -261,7 +293,7 @@ describe('RequestExecutor', () => {
     const session = new SessionRuntimeState();
     const notification = createDeferred<void>();
     const notifier = { notify: vi.fn(() => notification.promise) } as SessionExpirationNotifierInterface;
-    const executor = new RequestExecutor(session, notifier);
+    const executor = createRequestExecutor(session, notifier);
     const protectedRequestSettled = vi.fn();
     const protectedRequestSignals: AbortSignal[] = [];
 
@@ -300,7 +332,7 @@ describe('RequestExecutor', () => {
     const session = new SessionRuntimeState();
     const notification = createDeferred<void>();
     const notifier = { notify: vi.fn(() => notification.promise) } as SessionExpirationNotifierInterface;
-    const executor = new RequestExecutor(session, notifier);
+    const executor = createRequestExecutor(session, notifier);
     const lateOperation = vi.fn(() => Promise.resolve('late-result'));
     const lateRequestSettled = vi.fn();
 
@@ -324,7 +356,7 @@ describe('RequestExecutor', () => {
 
   it('releases a protected sequential queue when its aborted operation does not settle', async () => {
     const session = new SessionRuntimeState();
-    const executor = new RequestExecutor(session);
+    const executor = createRequestExecutor(session);
     const protectedRequestSettled = vi.fn();
 
     session.setAuthenticated();
@@ -353,7 +385,7 @@ describe('RequestExecutor', () => {
     } as SessionExpirationNotifierInterface;
     const report = vi.fn();
     const reporter = { report } as unknown as ApplicationReportDispatcherInterface;
-    const executor = new RequestExecutor(session, notifier, reporter);
+    const executor = createRequestExecutor(session, notifier, reporter);
 
     session.setAuthenticated();
 
@@ -378,7 +410,7 @@ describe('RequestExecutor', () => {
 
   it('keeps anonymous-session 401 as an application rejection', async () => {
     const session = new SessionRuntimeState();
-    const executor = new RequestExecutor(session);
+    const executor = createRequestExecutor(session);
     const error = new UnauthorizedException({ title: 'Invalid credentials' });
 
     session.setAnonymous();
@@ -400,3 +432,10 @@ const createDeferred = <T>(): Deferred<T> => {
 
   return { promise, resolve: (value) => resolve(value as T) };
 };
+
+const createRequestExecutor = (
+  session = new SessionRuntimeState(),
+  notifier?: SessionExpirationNotifierInterface,
+  reporter?: ApplicationReportDispatcherInterface,
+): RequestExecutor =>
+  new RequestExecutor(session, new RuntimeContextFactory(createTestRuntimeContext({ session })), notifier, reporter);

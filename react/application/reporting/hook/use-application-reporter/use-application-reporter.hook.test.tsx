@@ -1,3 +1,4 @@
+import { installTestRuntimeContext } from '../../../../../core/runtime/context/runtime-context/__test__/runtime-context.fixture.ts';
 import { renderHook } from '@testing-library/react';
 import React from 'react';
 import { describe, expect, it } from 'vitest';
@@ -14,6 +15,7 @@ import { useApplicationReporter } from './use-application-reporter.hook.ts';
 describe('useApplicationReporter', () => {
   it('returns the application reporter from the current runtime scope', () => {
     const scope = new ApplicationScope();
+    installTestRuntimeContext(scope);
     const wrapper: React.FC<React.PropsWithChildren> = ({ children }) => {
       return <RuntimeScopeProvider scope={scope}>{children}</RuntimeScopeProvider>;
     };

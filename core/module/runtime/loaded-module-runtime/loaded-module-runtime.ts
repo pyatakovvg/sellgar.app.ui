@@ -1,11 +1,5 @@
 import { getMetadataDefaults } from '../../../metadata/declaration/metadata';
-import type {
-  ControllerArgs,
-  RuntimeController,
-  WithParams,
-  WithPayload,
-  WithProps,
-} from '../../../controller/contract/controller';
+import type { ControllerArgs, RuntimeController, WithParams, WithProps } from '../../../controller/contract/controller';
 import { ApplicationReportDispatcherInterface } from '../../../application/reporting/application-report';
 import { createControllerLoaderData, type ControllerLoaderData } from '../../../controller/data/controller-loader-data';
 import type { DependencyToken } from '../../../di/token/dependency-token';
@@ -150,12 +144,11 @@ export const executeLoadedModuleAction = async <TPayload>(
     throw new Error('Действие контроллера модуля недоступно.');
   }
 
-  const actionArgs: ControllerArgs<WithPayload<TPayload, WithParams<Record<string, unknown>, WithProps<object>>>> = {
+  const actionArgs = runtime.scope.createContext(args.signal, {
     params: args.params,
     payload,
     props: args.props,
-    signal: args.signal,
-  };
+  });
 
   return await executeRuntimeParticipant(
     {

@@ -1,3 +1,4 @@
+import { installTestRuntimeContext } from '../../../runtime/context/runtime-context/__test__/runtime-context.fixture.ts';
 import { describe, expect, it, vi } from 'vitest';
 
 import { Controller, type ControllerArgs } from '../../../controller/contract/controller';
@@ -119,6 +120,7 @@ const fixture = (
   class ListFeature {}
 
   const host = (kind: RuntimeKind, scope = new ApplicationScope()) => {
+    installTestRuntimeContext(scope);
     const signal = new AbortController().signal;
     const definition = createModuleRuntimeDefinition({ token: ListModule, presentation: null, providers: [] });
     const runtime =
@@ -138,7 +140,7 @@ const fixture = (
             })();
     const load = async () => {
       if (runtime instanceof ModuleRuntime) {
-        await runtime.load({ params: {}, props: {}, signal });
+        await runtime.load(scope.createContext(signal, { params: {}, props: {} }));
         runtime.commit();
       } else await runtime.load();
     };
@@ -672,6 +674,7 @@ describe('owned Collector creation and retained lifecycle', () => {
     let failConstruction = true;
     const f = fixture({ constructorError: () => (failConstruction ? new Error('constructor failed') : undefined) });
     const scope = new ApplicationScope();
+    installTestRuntimeContext(scope);
     const first = f.host('module', scope);
     let second: ReturnType<typeof f.host> | undefined;
     try {

@@ -1,13 +1,9 @@
 import { IsString, ValidateBy } from 'class-validator';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  Metric,
-  type MetricInitializeContext,
-  type MetricInterface,
-  type MetricPayload,
-  type MetricToken,
-} from '../../declaration/metric';
+import { Metric, type MetricInterface, type MetricPayload, type MetricToken } from '../../declaration/metric';
+import { RuntimeContextFactory, type RuntimeContextInterface } from '../../../../runtime/context/runtime-context';
+import { createTestRuntimeContext } from '../../../../runtime/context/runtime-context/__test__/runtime-context.fixture';
 import { MetricEvent } from '../../declaration/metric-event';
 import { ApplicationMetric } from './application-metric';
 
@@ -40,17 +36,52 @@ const flush = async () => {
 };
 const setup = (instances: readonly [MetricToken, MetricInterface][]) => {
   const reporter = { error: vi.fn(), debug: vi.fn(), info: vi.fn(), warning: vi.fn() };
-  const runtime = new ApplicationMetric(reporter);
+  const context = createTestRuntimeContext();
+  const runtime = new ApplicationMetric(reporter, new RuntimeContextFactory(context));
   runtime.activate(
     instances.map(([token]) => token),
     (token) => () => instances.find(([key]) => key === token)![1],
   );
-  return { runtime, reporter };
+  return { runtime, reporter, context };
 };
 
 afterEach(() => vi.useRealTimers());
 
 describe('application metric runtime', () => {
+  it('shares application capabilities while preserving each receiver cancellation signal', async () => {
+    const contexts: RuntimeContextInterface[] = [];
+    const first = {
+      initialize: (context: RuntimeContextInterface) => {
+        contexts.push(context);
+      },
+      track: vi.fn(),
+    };
+    const second = {
+      initialize: (context: RuntimeContextInterface) => {
+        contexts.push(context);
+      },
+      track: vi.fn(),
+    };
+    const { runtime, context: application } = setup([
+      [First, first],
+      [Second, second],
+    ]);
+    await flush();
+    expect(contexts).toHaveLength(2);
+    for (const context of contexts) {
+      expect(context.app).toBe(application.app);
+      expect(context.session).toBe(application.session);
+      expect(context.store).toBe(application.store);
+      expect(context.disposables).toBe(application.disposables);
+      expect(context.signal).not.toBe(application.signal);
+      expect(context.signal.aborted).toBe(false);
+    }
+    expect(contexts[0]!.signal).not.toBe(contexts[1]!.signal);
+    await runtime.dispose();
+    expect(contexts.every((context) => context.signal.aborted)).toBe(true);
+    expect(application.signal.aborted).toBe(false);
+  });
+
   it('fans out and routes by token; empty to sends nowhere and duplicates send once', async () => {
     const first = { track: vi.fn() };
     const second = { track: vi.fn() };
@@ -378,7 +409,7 @@ describe('application metric runtime', () => {
       track(): void {}
     }
     const reporter = { error: vi.fn(), debug: vi.fn(), info: vi.fn(), warning: vi.fn() };
-    const runtime = new ApplicationMetric(reporter);
+    const runtime = new ApplicationMetric(reporter, new RuntimeContextFactory(createTestRuntimeContext()));
     const adapter = { track: vi.fn() };
     const bind = vi.fn(() => () => adapter);
     runtime.activate([First, First, Undeclared], bind);
@@ -392,7 +423,7 @@ describe('application metric runtime', () => {
 
   it('contains binding and constructor failures', async () => {
     const reporter = { error: vi.fn(), debug: vi.fn(), info: vi.fn(), warning: vi.fn() };
-    const runtime = new ApplicationMetric(reporter);
+    const runtime = new ApplicationMetric(reporter, new RuntimeContextFactory(createTestRuntimeContext()));
     expect(() =>
       runtime.activate([First, Second], (token) => {
         if (token === First) throw new Error('bindings');
@@ -451,7 +482,7 @@ describe('application metric runtime', () => {
     const ready = deferred();
     let signal!: AbortSignal;
     const adapter = {
-      initialize: vi.fn((context: MetricInitializeContext) => {
+      initialize: vi.fn((context: RuntimeContextInterface) => {
         signal = context.signal;
         return ready.promise;
       }),

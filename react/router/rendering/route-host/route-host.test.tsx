@@ -1,3 +1,4 @@
+import { installTestRuntimeContext } from '../../../../core/runtime/context/runtime-context/__test__/runtime-context.fixture.ts';
 import { render, screen, waitFor } from '@testing-library/react';
 import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
@@ -12,6 +13,7 @@ import { RouteHost } from './route-host.tsx';
 describe('RouteHost', () => {
   it('renders only the child screen Module for a Route.routes stack', () => {
     const scope = new ApplicationScope();
+    installTestRuntimeContext(scope);
     const getModuleRuntimeOrNull = vi.fn(() => null);
     const snapshot = { exception: null, phase: 'active' as const };
     const runtime = {
@@ -37,6 +39,7 @@ describe('RouteHost', () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const failRender = vi.fn(async () => undefined);
     const scope = new ApplicationScope();
+    installTestRuntimeContext(scope);
     const snapshot = { exception: null, phase: 'active' as const };
     const runtime = {
       failRender,

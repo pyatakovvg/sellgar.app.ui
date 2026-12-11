@@ -1,3 +1,4 @@
+import { installTestRuntimeContext } from '../../../../../core/runtime/context/runtime-context/__test__/runtime-context.fixture.ts';
 import { render, screen, waitFor } from '@testing-library/react';
 import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
@@ -27,6 +28,7 @@ describe('NestedRouterHost', () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const failRender = vi.fn(async () => undefined);
     const scope = new ApplicationScope();
+    installTestRuntimeContext(scope);
     const navigate = { close: vi.fn(async () => undefined) } as unknown as NavigateServiceInterface;
 
     scope.bindNavigate(navigate);

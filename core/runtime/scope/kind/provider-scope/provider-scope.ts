@@ -1,20 +1,16 @@
+import type { RuntimeContextInterface } from '../../../context/runtime-context';
 import type { DependencyConstructor } from '../../../../di/binding/binding-builder';
 import { ApplicationReportDispatcherInterface } from '../../../../application/reporting/application-report';
 import type { DependencyToken } from '../../../../di/token/dependency-token';
 import { captureRuntimeFailure, throwRuntimeOperationError } from '../../../failure/runtime-failure-signal';
 import { reportRuntimeFailure, type RuntimeFailureSource, type RuntimeOwner } from '../../../failure/runtime-failure';
-import type {
-  ProviderActivateContextInterface,
-  ProviderCleanup,
-  ProviderInitializeContextInterface,
-  ProviderResult,
-} from '../../../provider/provider';
+import type { ProviderCleanup, ProviderResult } from '../../../provider/provider';
 import { RuntimeScope, type RuntimeScopeBindingsLease } from '../../base/runtime-scope';
 
 interface ProviderScopeValue {
-  activate?(context: ProviderActivateContextInterface): ProviderResult | Promise<ProviderResult>;
+  activate?(context: RuntimeContextInterface): ProviderResult | Promise<ProviderResult>;
   dispose(): void | Promise<void>;
-  initialize?(context: ProviderInitializeContextInterface): ProviderResult | Promise<ProviderResult>;
+  initialize?(context: RuntimeContextInterface): ProviderResult | Promise<ProviderResult>;
 }
 
 export interface ProviderScopeInstance<TValue extends ProviderScopeValue> {
@@ -261,7 +257,7 @@ export class ProviderScope extends RuntimeScope {
     if (entry.initializePromise) return entry.initializePromise;
 
     const source = createApplicationProviderSource(entry.token, 'initialize');
-    const context: ProviderInitializeContextInterface = { signal: this.applicationAbortController.signal };
+    const context = this.createContext(this.applicationAbortController.signal);
     const promise = Promise.resolve()
       .then(() => entry.value.initialize?.(context))
       .then((result) => {
@@ -300,7 +296,7 @@ export class ProviderScope extends RuntimeScope {
     while (!entry.disposed) {
       if (entry.activeLeaseCount > 0 && !entry.activated) {
         const source = createApplicationProviderSource(entry.token, 'activate');
-        const context: ProviderActivateContextInterface = { signal: this.applicationAbortController.signal };
+        const context = this.createContext(this.applicationAbortController.signal);
 
         try {
           const result = await entry.value.activate?.(context);

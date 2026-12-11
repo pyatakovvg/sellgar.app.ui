@@ -15,7 +15,15 @@ const compile = (path) =>
   }).outputText;
 
 function fixture(fail = false, loading = Promise.resolve()) {
-  const events = { load: 0, commit: 0, dispose: 0 };
+  const events = { load: 0, commit: 0, dispose: 0, contexts: [] };
+  const createdContexts = [];
+  const scope = {
+    createContext(signal, data) {
+      const context = Object.freeze({ ...data, signal, app });
+      createdContexts.push(context);
+      return context;
+    },
+  };
   const composition = { exports: {} };
   vm.runInNewContext(
     compile(
@@ -28,7 +36,8 @@ function fixture(fail = false, loading = Promise.resolve()) {
     getDependency: () => ({ getSnapshot: () => ({ title: 'Кабинет' }) }),
   };
   const runtime = {
-    async load() {
+    async load(context) {
+      events.contexts.push(context);
       events.load++;
       await loading;
       if (fail) throw new Error('loader failed');
@@ -63,6 +72,7 @@ function fixture(fail = false, loading = Promise.resolve()) {
       if (id === 'next/server') return { connection: async () => {} };
       if (id.endsWith('/metadata-composition')) return composition.exports;
       if (id.endsWith('/metadata-service')) return { MetadataServiceInterface: class {} };
+      if (id.endsWith('/lifecycle/application')) return { getApplicationRuntime: () => ({ scope }) };
       if (id.endsWith('/server-application')) return { getApplication: async () => app };
       if (id.endsWith('/module-session'))
         return {
@@ -75,7 +85,7 @@ function fixture(fail = false, loading = Promise.resolve()) {
       throw new Error(`Unexpected import: ${id}`);
     },
   });
-  return { page: exports.withModule(async () => ({}), 'module-id'), events, session };
+  return { page: exports.withModule(async () => ({}), 'module-id'), events, session, createdContexts };
 }
 
 // CommonJS tests run through the package node:test loader.
@@ -125,4 +135,14 @@ test('the server page waits for prepared module data instead of returning an emp
   assert.equal(events.commit, 1);
   assert.equal(element.type, 'ModuleClientEntry');
   assert.ok(element.props.snapshot);
+});
+
+test('server module preparation forwards the context created by its application scope', async () => {
+  const { page, events, session, createdContexts } = fixture();
+  await page({ params: Promise.resolve({ id: '42' }), searchParams: Promise.resolve({ page: '2' }) });
+  assert.equal(createdContexts.length, 1);
+  assert.equal(events.contexts[0], createdContexts[0]);
+  assert.equal(events.contexts[0].signal, session.abort.signal);
+  assert.equal(JSON.stringify(events.contexts[0].params), JSON.stringify({ id: '42' }));
+  assert.equal(JSON.stringify(events.contexts[0].props), JSON.stringify({ searchParams: { page: '2' } }));
 });

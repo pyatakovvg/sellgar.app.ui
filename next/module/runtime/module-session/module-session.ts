@@ -152,7 +152,7 @@ export async function hydrateModuleSession(session: ModuleSession, snapshot: Mod
   }
 
   try {
-    await session.runtime.load({ params: snapshot.params, props: snapshot.props, signal });
+    await session.runtime.load(module.scope.createContext(signal, { params: snapshot.params, props: snapshot.props }));
   } finally {
     for (const [token, controller] of entries) module.controllers.set(token, controller);
   }

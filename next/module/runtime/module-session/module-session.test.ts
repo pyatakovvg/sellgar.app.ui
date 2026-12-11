@@ -2,7 +2,8 @@ import { Metadata } from '../../../../core/metadata/declaration/metadata';
 import { MetadataServiceInterface } from '../../../../core/metadata/service/metadata-service';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Controller } from '../../../../core/controller/contract/controller';
+import { Controller, type ControllerArgs, type WithPayload } from '../../../../core/controller/contract/controller';
+import type { RuntimeContextInterface } from '../../../../core/runtime/context/runtime-context';
 import { Injectable, Inject } from '../../../../core/di/injection/decorators';
 import { UseBindings } from '../../../../core/di/composition/use-bindings';
 import type { BindingRegistryInterface } from '../../../../core/di/binding/binding-registry';
@@ -100,11 +101,114 @@ async function serverSnapshot(value: ReturnType<typeof fixture>) {
   const session = createModuleRuntime(app, async () => value.exports, 'test-render');
   const params = { id: '42' };
   const props = { searchParams: { page: '2' } };
-  await session.runtime.load({ params, props, signal: new AbortController().signal });
+  await session.runtime.load(getApplicationRuntime(app).scope.createContext(session.abort.signal, { params, props }));
   session.runtime.commit();
   const snapshot = captureModuleSnapshot(session.runtime, { id: 'test-render', params, props });
   return { app, session, snapshot };
 }
+
+test('Next hydration and client actions pass complete contexts at the runtime boundary and isolate applications', async () => {
+  const loaderContexts: RuntimeContextInterface[] = [];
+  const actionContexts: RuntimeContextInterface[] = [];
+  @Controller()
+  class ContextController {
+    async loader(context: ControllerArgs) {
+      loaderContexts.push(context);
+      return { initial: 1 };
+    }
+    async action(context: ControllerArgs<WithPayload<number>>) {
+      actionContexts.push(context);
+      return context.payload;
+    }
+  }
+  class ContextBindings {
+    register(registry: BindingRegistryInterface) {
+      registry.bind(ContextController).toSelf().inSingletonScope();
+    }
+  }
+  @UseBindings(ContextBindings)
+  @Module({ view: () => null })
+  class ContextModule {}
+  const exports = { ContextModule };
+  const [server, browser] = await Promise.all([
+    startApplication(() => new Application()),
+    startApplication(() => new Application()),
+  ]);
+  const serverScope = getApplicationRuntime(server).scope;
+  const browserScope = getApplicationRuntime(browser).scope;
+  const params = { id: '42' };
+  const props = { searchParams: { page: '2' } };
+  const serverContext = serverScope.createContext(new AbortController().signal);
+  const browserContext = browserScope.createContext(new AbortController().signal);
+  const assertCapabilities = (context: RuntimeContextInterface, expected: RuntimeContextInterface) => {
+    assert.equal(context.app, expected.app);
+    assert.equal(context.session, expected.session);
+    assert.equal(context.store, expected.store);
+    assert.equal(context.disposables, expected.disposables);
+    assert.equal(Object.isFrozen(context), true);
+  };
+  class ApplicationValue {}
+  let releaseClient: (() => void) | undefined;
+  try {
+    assert.notEqual(serverContext.session, browserContext.session);
+    assert.notEqual(serverContext.store, browserContext.store);
+    assert.notEqual(serverContext.disposables, browserContext.disposables);
+    serverContext.store.set(ApplicationValue, new ApplicationValue());
+    assert.equal(browserContext.store.has(ApplicationValue), false);
+    const source = createModuleRuntime(server, async () => exports, 'context-boundary');
+    await source.runtime.load(serverScope.createContext(source.abort.signal, { params, props }));
+    source.runtime.commit();
+    assert.equal(loaderContexts.length, 1);
+    assertCapabilities(loaderContexts[0]!, serverContext);
+    const snapshot = captureModuleSnapshot(source.runtime, { id: source.id, params, props });
+
+    const restored = createModuleRuntime(browser, async () => exports, snapshot.id);
+    const load = restored.runtime.load.bind(restored.runtime);
+    const hydration = new AbortController();
+    let hydrationCalls = 0;
+    restored.runtime.load = (context, navigationOperation) => {
+      hydrationCalls++;
+      assertCapabilities(context, browserContext);
+      assert.equal(context.signal, hydration.signal);
+      assert.equal(context.params, params);
+      assert.equal(context.props, props);
+      return load(context, navigationOperation);
+    };
+    await hydrateModuleSession(restored, snapshot, hydration.signal);
+    assert.equal(hydrationCalls, 1);
+    assert.equal(loaderContexts.length, 1);
+    await restored.runtime.revalidate();
+    assertCapabilities(loaderContexts[1]!, browserContext);
+
+    const client = new ClientModule(exports, snapshot);
+    const lease = client.acquire(browser);
+    releaseClient = lease.release;
+    await lease.ready;
+    const session = client.session;
+    assert.ok(session);
+    const action = session.runtime.action.bind(session.runtime);
+    let actionCalls = 0;
+    session.runtime.action = (token, payload, context) => {
+      actionCalls++;
+      assertCapabilities(context, browserContext);
+      assert.equal(context.signal, session.abort.signal);
+      assert.equal(context.params, params);
+      assert.equal(context.props, props);
+      return action(token, payload, context);
+    };
+    assert.equal(await client.action(ContextController, 7), 7);
+    assert.equal(actionCalls, 1);
+    assert.equal(actionContexts.length, 1);
+    assertCapabilities(actionContexts[0]!, browserContext);
+    await server.dispose();
+    assert.equal(browser.lifecycle.phase, 'ready');
+    assert.equal(session.abort.signal.aborted, false);
+    assert.equal(await client.action(ContextController, 8), 8);
+  } finally {
+    releaseClient?.();
+    await Promise.all([server.dispose(), browser.dispose()]);
+  }
+});
 
 test('navigation outlives the source action/module and waits for the target preparation', async () => {
   abstract class NavigateControllerToken {
@@ -130,7 +234,7 @@ test('navigation outlives the source action/module and waits for the target prep
   const requested = Promise.withResolvers<symbol>();
   activity.connect({ currentUrl: () => 'http://localhost/source', navigate: (id) => requested.resolve(id) });
   const source = createModuleRuntime(app, async () => ({ SourceModule }), 'navigation-source');
-  const args = { signal: source.abort.signal, params: {}, props: {} };
+  const args = getApplicationRuntime(app).scope.createContext(source.abort.signal, { params: {}, props: {} });
   try {
     await source.runtime.load(args);
     source.runtime.commit();
@@ -274,7 +378,9 @@ test('application disposal aborts an outstanding module load and releases its co
   const value = fixture(true);
   const app = await startApplication(() => new Application());
   const session = createModuleRuntime(app, async () => value.exports, 'aborted-render');
-  const loading = session.runtime.load({ params: {}, props: {}, signal: session.abort.signal });
+  const loading = session.runtime.load(
+    getApplicationRuntime(app).scope.createContext(session.abort.signal, { params: {}, props: {} }),
+  );
   const rejected = assert.rejects(loading, /aborted|прервана/);
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(value.calls.loaders, 1);

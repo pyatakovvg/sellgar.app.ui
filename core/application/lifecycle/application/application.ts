@@ -1,3 +1,4 @@
+import { RuntimeContextFactory } from '../../../runtime/context/runtime-context';
 import type { MetadataCompositionOptions } from '../../../metadata/composition/metadata-composition';
 import { getMetadataDefaults } from '../../../metadata/declaration/metadata';
 import type { DependencyConstructor } from '../../../di/binding/binding-builder';
@@ -76,19 +77,14 @@ import type {
 import { DisposableRegistry } from '../../disposable/disposable-registry';
 import { RequestExecutor } from '../../request/request-executor';
 import {
-  type ApplicationInitializerContextInterface,
   type ApplicationInitializerInterface,
   type ApplicationInitializerToken,
   isApplicationInitializerToken,
 } from '../../initializer/application-initializer';
 import { ApplicationInitializerGroup } from '../../initializer/application-initializer-group';
-import {
-  SessionRuntimeState,
-  SessionRuntimeStateInterface,
-  type SessionRuntimeStateChange,
-} from '../../session/session-runtime-state';
+import { SessionRuntimeState, type SessionRuntimeStateChange } from '../../session/session-runtime-state';
 import { ApplicationEventBusBindings } from '../../event/application-event-bus';
-import { ApplicationStoreBindings } from '../../store/application-store';
+import { ApplicationStoreBindings, ApplicationStoreInterface } from '../../store/application-store';
 import { ApplicationFeaturesRuntime } from '../../feature/application-features-runtime';
 import {
   ApplicationControllerInterface,
@@ -277,11 +273,14 @@ export abstract class Application<
       this.detachSessionState = this.session.subscribe((change) => this.captureSessionBoundary(change));
       this.scope.bindDisposables(this.disposables);
       this.scope.activate(this);
-      this.reporterInitializationPromise = this.scope.activateReporters(this.reporterDeclarations, {
+      this.scope.bindRuntimeContext({
         app: this,
         session: this.session,
+        store: this.scope.get(ApplicationStoreInterface),
+        disposables: this.disposables,
         signal: this.applicationAbortController.signal,
       });
+      this.reporterInitializationPromise = this.scope.activateReporters(this.reporterDeclarations);
       this.configure(this.config);
       getRouterGraph(this.config.routerValue);
 
@@ -308,7 +307,6 @@ export abstract class Application<
       this.scope.bindNavigate(this.navigateService);
       this.scope.activateMetrics(this.config.metricsValue);
       this.routerRuntime = new RouterRuntime(this.config.routerValue, this.scope, this.moduleExportResolver, {
-        app: this,
         applyActionRedirect: (decision) => this.executeActionPolicyRedirect(decision),
         confirmNavigation: (leavingBoundaries, signal) => this.confirmNavigation(leavingBoundaries, signal),
         recovery: {
@@ -318,7 +316,6 @@ export abstract class Application<
           retry: () => this.retryNavigationException(),
           root: () => this.requireNavigateService().root(),
         },
-        session: this.session,
       });
       this.detachRuntimeRefresh = this.scope
         .get(RuntimeOperationCoordinator)
@@ -403,7 +400,7 @@ export abstract class Application<
     this.detachRuntimeRefresh?.();
     this.detachRuntimeRefresh = null;
     this.initializerAbortController?.abort();
-    if (this.scope.has(SessionRuntimeStateInterface)) {
+    if (this.scope.has(RuntimeContextFactory)) {
       this.scope.get(RequestExecutor).cancelAll();
     }
     await Promise.allSettled([this.reporterInitializationPromise]);
@@ -566,17 +563,20 @@ export abstract class Application<
         throw new Error('Подготовка features была прервана.');
       }
 
-      await this.routerBridge.initialize({
-        back: () => this.backNavigation(),
-        cancelNavigation: () => this.cancelPendingNavigation(),
-        confirm: (location, confirmationSignal) => this.confirmBridgeLocation(location, confirmationSignal),
-        navigate: this.requireNavigateService(),
-        navigateRequest: (request) => this.navigateBridgeRequest(request),
-        restore: (location, restoreContext) => this.restoreBridgeLocation(location, restoreContext),
-        router: this.config.routerValue,
-        shouldBlockUnload: () => this.shouldBlockUnload(),
-        signal,
-      });
+      await this.routerBridge.initialize(
+        this.scope.createContext(signal, {
+          back: () => this.backNavigation(),
+          cancelNavigation: () => this.cancelPendingNavigation(),
+          confirm: (location: RouterBridgeLocationInterface, confirmationSignal: AbortSignal) =>
+            this.confirmBridgeLocation(location, confirmationSignal),
+          navigate: this.requireNavigateService(),
+          navigateRequest: (request: NavigationRequest) => this.navigateBridgeRequest(request),
+          restore: (location: RouterBridgeLocationInterface, restoreContext: RouterBridgeRestoreContextInterface) =>
+            this.restoreBridgeLocation(location, restoreContext),
+          router: this.config.routerValue,
+          shouldBlockUnload: () => this.shouldBlockUnload(),
+        }),
+      );
 
       if (signal.aborted) {
         return;
@@ -647,12 +647,7 @@ export abstract class Application<
 
   private async executeInitializer(initializerToken: ApplicationInitializerToken, signal: AbortSignal): Promise<void> {
     const initializer = this.resolveInitializer(initializerToken);
-    const context: ApplicationInitializerContextInterface = {
-      app: this,
-      disposables: this.disposables,
-      session: this.session,
-      signal,
-    };
+    const context = this.scope.createContext(signal);
 
     const result = await executeRuntimeOperation({
       guard: createRuntimeRevisionGuard(this.session),
@@ -732,11 +727,10 @@ export abstract class Application<
       return false;
     }
 
-    return this.getRouterRuntime().confirm(resolveRouterBridgeLocation(this.config.routerValue, location), {
-      app: this,
-      session: this.session,
-      signal,
-    });
+    return this.getRouterRuntime().confirm(
+      resolveRouterBridgeLocation(this.config.routerValue, location),
+      this.scope.createContext(signal),
+    );
   }
 
   private isBackwardBridgeLocation(location: RouterBridgeLocationInterface): boolean {
@@ -795,12 +789,14 @@ export abstract class Application<
 
       this.setNavigationSnapshot(mutation.current.navigation, null);
       try {
-        await this.routerBridge.commit(mutation.current.navigation, {
-          history: this.createBridgeHistoryEntry('pop', mutation.current.id),
-          locationAction: 'preserve',
-          signal: linkedSignal.controller.signal,
-          source: 'external',
-        });
+        await this.routerBridge.commit(
+          mutation.current.navigation,
+          this.scope.createContext(linkedSignal.controller.signal, {
+            history: this.createBridgeHistoryEntry('pop', mutation.current.id),
+            locationAction: 'preserve',
+            source: 'external',
+          }),
+        );
       } finally {
         await this.releaseRouterActivations(mutation.released);
       }
@@ -872,12 +868,14 @@ export abstract class Application<
 
       this.setNavigationSnapshot(mutation.current.navigation, null);
       try {
-        await this.routerBridge.commit(mutation.current.navigation, {
-          history: this.createBridgeHistoryEntry('pop', mutation.current.id),
-          locationAction: 'preserve',
-          signal: linkedSignal.controller.signal,
-          source: 'external',
-        });
+        await this.routerBridge.commit(
+          mutation.current.navigation,
+          this.scope.createContext(linkedSignal.controller.signal, {
+            history: this.createBridgeHistoryEntry('pop', mutation.current.id),
+            locationAction: 'preserve',
+            source: 'external',
+          }),
+        );
       } finally {
         await this.releaseRouterActivations(mutation.released);
       }
@@ -1038,8 +1036,7 @@ export abstract class Application<
     }
 
     let navigationAccepted = false;
-    const prepareContext = {
-      app: this,
+    const prepareContext = this.scope.createContext(signal, {
       blockersConfirmed,
       navigationOperation: operation,
       onNavigationAccepted: (acceptedNavigation: NavigationState): void => {
@@ -1048,9 +1045,7 @@ export abstract class Application<
         navigationAccepted = true;
         this.setPendingNavigation(acceptedNavigation);
       },
-      session: this.session,
-      signal,
-    };
+    });
     const result =
       sessionBoundary || !allowActivationReuse
         ? await this.getRouterRuntime().restart(navigation, prepareContext)
@@ -1102,12 +1097,14 @@ export abstract class Application<
         try {
           if (signal.aborted) return false;
 
-          bridgeCommit = this.routerBridge.commit(transition.navigation, {
-            history: historyCommit.history,
-            locationAction: resolvedLocationAction,
-            signal,
-            source,
-          });
+          bridgeCommit = this.routerBridge.commit(
+            transition.navigation,
+            this.scope.createContext(signal, {
+              history: historyCommit.history,
+              locationAction: resolvedLocationAction,
+              source,
+            }),
+          );
         } finally {
           transition.publish();
         }
@@ -1318,12 +1315,14 @@ export abstract class Application<
         );
 
         try {
-          await this.routerBridge.commit(navigation, {
-            history: historyCommit.history,
-            locationAction,
-            signal,
-            source,
-          });
+          await this.routerBridge.commit(
+            navigation,
+            this.scope.createContext(signal, {
+              history: historyCommit.history,
+              locationAction,
+              source,
+            }),
+          );
         } finally {
           await this.releaseRouterActivations(historyCommit.released);
         }
@@ -1459,11 +1458,7 @@ export abstract class Application<
     const linkedSignal = createLinkedAbortController(this.applicationAbortController.signal);
 
     try {
-      const result = await this.getRouterRuntime().refresh({
-        app: this,
-        session: this.session,
-        signal: linkedSignal.controller.signal,
-      });
+      const result = await this.getRouterRuntime().refresh(this.scope.createContext(linkedSignal.controller.signal));
 
       if (linkedSignal.controller.signal.aborted) {
         return;

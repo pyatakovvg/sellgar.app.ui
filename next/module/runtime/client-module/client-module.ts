@@ -192,11 +192,15 @@ export class ClientModule implements ControllerRuntimeContextValue {
     return this.requireLive().runtime.invoke<T>(token, method, args);
   }
   action<T>(token: DependencyToken<unknown>, payload: T) {
-    return this.requireLive().runtime.action(token, payload, {
-      params: this.snapshot.params,
-      props: this.snapshot.props,
-      signal: this.entry!.abort.signal,
-    });
+    const runtime = this.requireLive().runtime;
+    return runtime.action(
+      token,
+      payload,
+      runtime.getActiveModule().scope.createContext(this.entry!.abort.signal, {
+        params: this.snapshot.params,
+        props: this.snapshot.props,
+      }),
+    );
   }
   revalidate(options?: Parameters<ControllerRuntimeContextValue['revalidate']>[0]) {
     return this.requireLive().runtime.revalidate(options);

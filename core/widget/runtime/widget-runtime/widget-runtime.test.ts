@@ -1,3 +1,4 @@
+import { installTestRuntimeContext } from '../../../runtime/context/runtime-context/__test__/runtime-context.fixture.ts';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { RequestExecutorInterface } from '../../../application/request/request-executor';
@@ -11,12 +12,7 @@ import { Inject } from '../../../di/injection/decorators';
 import { createRuntimeExceptionSignal } from '../../../runtime/exception/runtime-exception';
 import { RevalidateServiceInterface } from '../../../revalidate/contract/revalidate-service';
 import { UnauthorizedException } from '../../../http/exception/http-exception';
-import {
-  Provider,
-  ProviderInterface,
-  type ProviderPrepareContextInterface,
-  type ProviderRevalidationContextInterface,
-} from '../../../runtime/provider/provider';
+import { Provider, ProviderInterface, type ProviderRuntimeContextInterface } from '../../../runtime/provider/provider';
 import { ApplicationScope } from '../../../runtime/scope/kind/application-scope';
 import {
   WidgetDefinition,
@@ -344,8 +340,8 @@ const createRuntime = (
   session: SessionRuntimeState = new SessionRuntimeState(),
 ): WidgetRuntime<TestWidgetProps> => {
   const scope = new ApplicationScope();
-
   scope.bindSession(session);
+  installTestRuntimeContext(scope);
 
   return new WidgetRuntime(scope, getWidgetRuntimeDefinition(TestWidget), props);
 };
@@ -422,7 +418,7 @@ class TestProvider implements ProviderInterface<TestWidgetProps> {
     return () => TestProvider.events.push('initialize.cleanup');
   }
 
-  prepare(context: ProviderPrepareContextInterface<TestWidgetProps>): () => void {
+  prepare(context: ProviderRuntimeContextInterface<TestWidgetProps>): () => void {
     const value = context.props.value;
 
     TestProvider.events.push(`prepare:${value}`);
@@ -436,7 +432,7 @@ class TestProvider implements ProviderInterface<TestWidgetProps> {
     return () => TestProvider.events.push('activate.cleanup');
   }
 
-  revalidate(context: ProviderRevalidationContextInterface<TestWidgetProps>): void {
+  revalidate(context: ProviderRuntimeContextInterface<TestWidgetProps>): void {
     TestProvider.events.push(`revalidate:${context.props.value}`);
   }
 
@@ -557,6 +553,7 @@ const createRecoveryWidget = () => {
   configureWidgetRuntimeDefinition(RecoveryWidget, { providers: [RecoveryProvider] });
   const scope = new ApplicationScope();
   scope.bindSession(new SessionRuntimeState());
+  installTestRuntimeContext(scope);
   return {
     runtime: new WidgetRuntime(scope, getWidgetRuntimeDefinition(RecoveryWidget), { value: 'initial' }),
     state,

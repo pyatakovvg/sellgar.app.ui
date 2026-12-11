@@ -12,6 +12,7 @@ import type {
   RouterBridgeInitializeContextInterface,
   RouterBridgeLocationInterface,
 } from '../../../../core/router/bridge/router-bridge';
+import { createTestRuntimeContext } from '../../../../core/runtime/context/runtime-context/__test__/runtime-context.fixture';
 import { param, segments } from '../../../../core/router/declaration/address';
 import { Route } from '../../../../core/router/declaration/route';
 import { Router } from '../../../../core/router/declaration/router';
@@ -199,6 +200,7 @@ const context = (
     readonly restore?: RouterBridgeInitializeContextInterface['restore'];
   } = {},
 ): RouterBridgeInitializeContextInterface => ({
+  ...createTestRuntimeContext(),
   back: options.back ?? (async () => false),
   cancelNavigation: options.cancelPendingNavigation ?? (() => false),
   confirm: async () => true,
@@ -224,6 +226,7 @@ const commit = (
   length: number,
 ) =>
   bridge.commit(navigation, {
+    ...createTestRuntimeContext(),
     history: { action, id, index, length },
     locationAction: 'apply',
     signal: new AbortController().signal,

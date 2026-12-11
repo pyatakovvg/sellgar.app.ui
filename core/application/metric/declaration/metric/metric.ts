@@ -2,15 +2,12 @@ import { injectFromBase } from 'inversify';
 
 import type { DependencyConstructor } from '../../../../di/binding/binding-builder';
 import { Injectable } from '../../../../di/injection/decorators';
+import type { RuntimeContextInterface } from '../../../../runtime/context/runtime-context';
 
 export type MetricPayload = Readonly<Record<string, unknown>>;
 
-export interface MetricInitializeContext {
-  readonly signal: AbortSignal;
-}
-
 export interface MetricInterface {
-  initialize?(context: MetricInitializeContext): void | Promise<void>;
+  initialize?(context: RuntimeContextInterface): void | Promise<void>;
   track(name: string, payload: MetricPayload): void | Promise<void>;
   dispose?(): void | Promise<void>;
 }

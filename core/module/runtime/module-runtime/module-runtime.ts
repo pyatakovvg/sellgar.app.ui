@@ -782,7 +782,10 @@ export class ModuleRuntime<TPresentation = unknown> {
       ? createRuntimeRevisionGuard(this.ownerScope.get(SessionRuntimeStateInterface))
       : null;
     const moduleRuntime = await this.activate(args.signal);
-    args = { ...args, signal: AbortSignal.any([args.signal, moduleRuntime.scope.getRequestSignal()]) };
+    args = moduleRuntime.scope.createContext(AbortSignal.any([args.signal, moduleRuntime.scope.getRequestSignal()]), {
+      params: args.params,
+      props: args.props,
+    });
 
     try {
       // Cleanup waits for this operation, not for a request suspended by session expiration.
@@ -890,7 +893,7 @@ export class ModuleRuntime<TPresentation = unknown> {
         operation: () =>
           loadLoadedModuleRuntime(
             moduleRuntime,
-            { params, props, signal: abortController.signal },
+            moduleRuntime.scope.createContext(abortController.signal, { params, props }),
             {
               abortMessage: 'Обновление модуля было прервано.',
               navigationOperation: options.navigationOperation,
@@ -1149,7 +1152,12 @@ export class ModuleRuntime<TPresentation = unknown> {
         await this.waitForCleanup();
         if (retrySignal.aborted || this.state !== failed) return;
         this.state = { phase: 'empty' };
-        await this.load({ params: { ...runtime.loaderParams }, props: runtime.loaderProps, signal: retrySignal });
+        await this.load(
+          this.ownerScope.createContext(retrySignal, {
+            params: { ...runtime.loaderParams },
+            props: runtime.loaderProps,
+          }),
+        );
         if (retrySignal.aborted) return;
         this.commit();
       }

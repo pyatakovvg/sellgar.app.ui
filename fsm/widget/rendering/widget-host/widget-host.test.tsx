@@ -1,3 +1,4 @@
+import { installTestRuntimeContext } from '../../../../core/runtime/context/runtime-context/__test__/runtime-context.fixture.ts';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -37,6 +38,7 @@ class PropsWidget extends WidgetDefinition<Props> {}
 const fixture = () => {
   const scope = new ApplicationScope();
   scope.bindSession(new SessionRuntimeState());
+  installTestRuntimeContext(scope);
   const registry = scope.get(WidgetRuntimeRegistry);
   const tree = (children: React.ReactNode) => (
     <ApplicationComponentsProvider components={{ exception: <span>global error</span> }}>

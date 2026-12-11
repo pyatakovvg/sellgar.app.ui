@@ -1,10 +1,10 @@
 import type { RuntimeScope } from '../../scope/base/runtime-scope';
 
-import type { ProviderOperationContextInterface } from './provider.interface.ts';
+import type { RuntimeContextInterface } from '../../context/runtime-context';
 
-const providerScopes = new WeakMap<ProviderOperationContextInterface, RuntimeScope>();
+const providerScopes = new WeakMap<RuntimeContextInterface, RuntimeScope>();
 
-export const bindProviderScope = <TContext extends ProviderOperationContextInterface>(
+export const bindProviderScope = <TContext extends RuntimeContextInterface>(
   context: TContext,
   scope: RuntimeScope,
 ): TContext => {
@@ -13,7 +13,7 @@ export const bindProviderScope = <TContext extends ProviderOperationContextInter
   return context;
 };
 
-export const getProviderScope = (context: ProviderOperationContextInterface): RuntimeScope => {
+export const getProviderScope = (context: RuntimeContextInterface): RuntimeScope => {
   const scope = providerScopes.get(context);
 
   if (!scope) {

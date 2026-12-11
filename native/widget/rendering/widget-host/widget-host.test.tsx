@@ -1,3 +1,4 @@
+import { installTestRuntimeContext } from '../../../../core/runtime/context/runtime-context/__test__/runtime-context.fixture.ts';
 import { render, screen } from '@testing-library/react';
 import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
@@ -21,6 +22,7 @@ describe('native WidgetHost React bindings', () => {
     class Token extends WidgetDefinition<Props> {}
     const scope = new ApplicationScope();
     scope.bindSession(new SessionRuntimeState());
+    installTestRuntimeContext(scope);
     const components = {};
     const tree = (props: Props) => (
       <ApplicationComponentsProvider components={components}>

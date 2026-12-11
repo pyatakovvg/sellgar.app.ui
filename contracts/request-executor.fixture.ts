@@ -8,6 +8,10 @@ import {
 
 export function verifyRequestExecutorContract(executor: RequestExecutorInterface) {
   const before = async (context: RequestInterceptorContext): Promise<RequestInterceptorContext> => {
+    void context.app.lifecycle;
+    void context.session.phase;
+    void context.store;
+    void context.disposables;
     void context.signal.aborted;
     void context.options.scope;
 
@@ -25,7 +29,13 @@ export function verifyRequestExecutorContract(executor: RequestExecutorInterface
 
   const chain: RequestExecutionChainInterface = executor.request.use(before).response.use(after, reject);
   const configured: Promise<{ id: string }> = chain.run({ scope: 'profile:get' }, async () => ({ id: 'profile' }));
-  const direct: Promise<number> = executor.run(async () => 42);
+  const direct: Promise<number> = executor.run(async (context) => {
+    void context.app.lifecycle;
+    void context.session.phase;
+    void context.store;
+    void context.disposables;
+    return 42;
+  });
   const responseOnly: Promise<string> = executor.response.use(undefined, reject).run(async () => 'result');
 
   // @ts-expect-error A generic response interceptor cannot silently change the operation's result type.

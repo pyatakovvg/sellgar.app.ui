@@ -1,8 +1,8 @@
 import type { HttpException } from '../../../http/exception/http-exception';
+import type { RuntimeContextInterface } from '../../../runtime/context/runtime-context';
 
-export interface SessionExpirationNotificationContext {
+export interface SessionExpirationNotificationContext extends RuntimeContextInterface {
   readonly error: HttpException;
-  readonly signal: AbortSignal;
 }
 
 export abstract class SessionExpirationNotifierInterface {

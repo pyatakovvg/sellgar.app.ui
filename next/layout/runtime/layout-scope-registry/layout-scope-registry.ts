@@ -1,4 +1,4 @@
-import type { Application } from '../../../application/lifecycle/application';
+import { getApplicationRuntime, type Application } from '../../../application/lifecycle/application';
 import type { RuntimeEntryRegistration } from '../../../runtime/contract/runtime-entry';
 import { createModuleRuntime, type ModuleSession } from '../../../module/runtime/module-session';
 
@@ -34,7 +34,12 @@ export class LayoutScopeRegistry {
     const parent = await this.parentFor(id, params);
     const session = createModuleRuntime(this.app, entry.load, crypto.randomUUID(), { kind: 'layout', parent });
     try {
-      await session.runtime.load({ params, props: { searchParams: {} }, signal: session.abort.signal });
+      await session.runtime.load(
+        getApplicationRuntime(this.app).scope.createContext(session.abort.signal, {
+          params,
+          props: { searchParams: {} },
+        }),
+      );
       session.runtime.commit();
       return session;
     } catch (error) {

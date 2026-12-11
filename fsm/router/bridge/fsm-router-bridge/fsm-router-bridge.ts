@@ -51,7 +51,7 @@ class FsmRouterBridge<TSnapshot extends object> implements RouterBridgeInterface
       this.rejectInitialization = reject;
 
       try {
-        this.sourceSubscription = this.options.source.subscribe(this.handleSnapshot);
+        this.sourceSubscription = this.options.source.subscribe(this.handleSnapshot, context);
       } catch (error) {
         reject(error);
       }

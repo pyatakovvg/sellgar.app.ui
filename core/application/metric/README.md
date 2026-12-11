@@ -90,13 +90,16 @@ app.metrics([ConsoleMetric]);
 
 ```ts
 interface MetricInterface {
-  initialize?(context: MetricInitializeContext): void | Promise<void>;
+  initialize?(context: RuntimeContextInterface): void | Promise<void>;
   track(name: string, payload: MetricPayload): void | Promise<void>;
   dispose?(): void | Promise<void>;
 }
 ```
 
-`MetricInitializeContext` содержит `signal: AbortSignal`. Адаптер получает имя
+Адаптер получает общий `RuntimeContextInterface`: `app`, `session`, `store`,
+`disposables` и `signal`. Общие сервисы принадлежат приложению, а signal —
+конкретному получателю метрик и отменяется при остановке этого получателя.
+Адаптер получает имя
 и подготовленный payload, не class token или экземпляр события. Он преобразует
 их в формат своего SDK. Core не импортирует SDK и не делает сетевых запросов.
 Каждый адаптер получает отдельную копию данных; последующие изменения caller

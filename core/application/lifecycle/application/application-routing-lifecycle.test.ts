@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { ApplicationStoreInterface } from '../../store/application-store';
+import { DisposableRegistryInterface } from '../../disposable/disposable-registry';
+import { SessionRuntimeStateInterface } from '../../session/session-runtime-state';
+import type { RuntimeContextInterface } from '../../../runtime/context/runtime-context';
 import { createModuleRuntimeDefinition } from '../../../module/contract/module-runtime-definition';
 import type { ModuleExportResolverInterface } from '../../../module/resolution/module-export-resolver';
 import type { ControllerArgs, WithPayload } from '../../../controller/contract/controller';
@@ -974,6 +978,93 @@ describe('Application routing lifecycle', () => {
     expect(fixture.state.events.filter((event) => event === 'dispose')).toHaveLength(1);
   });
 
+  it('preserves application capabilities and operation signals through retry, revalidation and retained return', async () => {
+    const observed: { operation: string; context: RuntimeContextInterface; abortedAtInvocation: boolean }[] = [];
+    const fixture = createRecoveryFixture((operation, context) => {
+      observed.push({ operation, context, abortedAtInvocation: context.signal.aborted });
+    });
+    fixture.state.loaderError = new Error('initial loader failed');
+    const app = await createApplication(fixture.router, (navigate) =>
+      navigate.through(QueryModuleRoute).to(QueryFrameRoute),
+    );
+    const pending = createDeferred<void>();
+    try {
+      const leaf = app.activeRoutes.at(-1)!;
+      const module = leaf.getModuleRuntime();
+      const controller = module.getController(fixture.Controller);
+      const scope = module.getBoundaryModuleOrNull()!.scope;
+      const session = scope.get(SessionRuntimeStateInterface);
+      const store = scope.get(ApplicationStoreInterface);
+      const disposables = scope.get(DisposableRegistryInterface);
+      const loaders = () => observed.filter(({ operation }) => operation === 'loader');
+      const actions = () => observed.filter(({ operation }) => operation === 'action');
+      const providerContexts = (hook: string) => observed.filter(({ operation }) => operation === `provider.${hook}`);
+      const initial = loaders()[0]!.context;
+
+      fixture.state.loaderError = null;
+      await leaf.getSnapshot().exception!.recovery.retry!();
+      const retried = loaders()[1]!.context;
+      expect(retried.signal).not.toBe(initial.signal);
+      expect(module.getController(fixture.Controller)).toBe(controller);
+
+      fixture.state.loaderDeferred = pending.promise;
+      const cancelled = new AbortController();
+      const revalidation = leaf.revalidate({ signal: cancelled.signal });
+      await vi.waitFor(() => expect(loaders()).toHaveLength(3));
+      const interrupted = loaders()[2]!.context;
+      expect(providerContexts('revalidate').at(-1)!.context.signal).toBe(interrupted.signal);
+      const previousSignals = [initial, retried].map(({ signal }) => signal.aborted);
+      expect(interrupted.signal).not.toBe(retried.signal);
+      expect(interrupted.signal).not.toBe(cancelled.signal);
+      cancelled.abort();
+      expect(interrupted.signal.aborted).toBe(true);
+      expect([initial, retried].map(({ signal }) => signal.aborted)).toEqual(previousSignals);
+      pending.resolve();
+      await revalidation;
+
+      fixture.state.loaderDeferred = null;
+      await leaf.revalidate();
+      expect(loaders()).toHaveLength(4);
+      expect(loaders()[3]!.context.signal).not.toBe(interrupted.signal);
+      expect(loaders()[3]!.context.signal.aborted).toBe(false);
+      expect(providerContexts('revalidate').at(-1)!.context.signal).toBe(loaders()[3]!.context.signal);
+
+      const action = new AbortController();
+      await leaf.action(fixture.Controller, { value: 'before retain' }, { signal: action.signal });
+      expect(actions()[0]!.context.signal).toBe(action.signal);
+      const loadsBeforeRetain = fixture.state.loads;
+      const activationsBeforeRetain = providerContexts('activate').length;
+      await app.navigate.to(QueryModuleRoute);
+      expect(leaf.getSnapshot().phase).toBe('retained');
+      const backCommit = vi.spyOn(app.bridge, 'commit');
+      await app.navigate.back();
+      expect(app.activeRoutes.at(-1)).toBe(leaf);
+      expect(module.getController(fixture.Controller)).toBe(controller);
+      expect(fixture.state.loads).toBe(loadsBeforeRetain);
+      expect(providerContexts('activate')).toHaveLength(activationsBeforeRetain + 1);
+      expect(providerContexts('activate').at(-1)!.context.signal).toBe(backCommit.mock.calls.at(-1)![1].signal);
+      const returnedAction = new AbortController();
+      await leaf.action(fixture.Controller, { value: 'after return' }, { signal: returnedAction.signal });
+      expect(actions()[1]!.context.signal).toBe(returnedAction.signal);
+      action.abort();
+      expect(returnedAction.signal.aborted).toBe(false);
+      expect(loaders()[3]!.context.signal.aborted).toBe(false);
+
+      for (const { context, abortedAtInvocation } of observed) {
+        expect(context.app).toBe(app);
+        expect(context.session).toBe(session);
+        expect(context.store).toBe(store);
+        expect(context.disposables).toBe(disposables);
+        expect(abortedAtInvocation).toBe(false);
+      }
+      expect(fixture.state.created).toBe(1);
+    } finally {
+      pending.resolve();
+      await app.dispose();
+    }
+    expect(fixture.state.disposed).toBe(1);
+  });
+
   it('retries an escalated action with its original payload and keeps loaders and parent untouched', async () => {
     const fixture = createRecoveryFixture();
     const app = await createApplication(fixture.router, (navigate) =>
@@ -1629,7 +1720,7 @@ const createDeferred = <TValue>(): Deferred<TValue> => {
   return { promise, reject, resolve };
 };
 
-const createRecoveryFixture = () => {
+const createRecoveryFixture = (observeContext?: (operation: string, context: RuntimeContextInterface) => void) => {
   const state = {
     loaderError: null as Error | null,
     actionError: null as Error | null,
@@ -1647,13 +1738,15 @@ const createRecoveryFixture = () => {
     constructor(@Inject(RevalidateServiceInterface) private readonly revalidation: RevalidateServiceInterface) {
       state.created++;
     }
-    async loader(): Promise<string> {
+    async loader(context: ControllerArgs): Promise<string> {
+      observeContext?.('loader', context);
       state.loads++;
       await state.loaderDeferred;
       if (state.loaderError) throw state.loaderError;
       return 'loaded';
     }
     action(args: ControllerArgs<WithPayload<unknown>>): string {
+      observeContext?.('action', args);
       state.payloads.push(args.payload);
       if (state.actionError) throw createRuntimeExceptionSignal(state.actionError);
       return 'saved';
@@ -1672,16 +1765,20 @@ const createRecoveryFixture = () => {
   }
   @Provider()
   class RecoveryProvider implements ProviderInterface {
-    initialize(): void {
+    initialize(context: RuntimeContextInterface): void {
+      observeContext?.('provider.initialize', context);
       state.events.push('initialize');
     }
-    prepare(): void {
+    prepare(context: RuntimeContextInterface): void {
+      observeContext?.('provider.prepare', context);
       state.events.push('prepare');
     }
-    activate(): void {
+    activate(context: RuntimeContextInterface): void {
+      observeContext?.('provider.activate', context);
       state.events.push('activate');
     }
-    revalidate(): void {
+    revalidate(context: RuntimeContextInterface): void {
+      observeContext?.('provider.revalidate', context);
       state.events.push('revalidate');
     }
     dispose(): void {

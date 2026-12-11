@@ -1,3 +1,10 @@
+import { Initializer } from '../../initializer/application-initializer';
+import { Feature } from '../../feature/application-feature';
+import { Metric } from '../../metric/declaration/metric';
+import { Provider } from '../../../runtime/provider/provider';
+import { DisposableRegistryInterface } from '../../disposable/disposable-registry';
+import { SessionRuntimeStateInterface } from '../../session/session-runtime-state';
+import type { RuntimeContextInterface } from '../../../runtime/context/runtime-context';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { BindingModuleInterface } from '../../../di/binding/binding-module';
@@ -5,7 +12,6 @@ import {
   ApplicationReporterInterface,
   type ApplicationReport,
   type ApplicationReportHandlerInterface,
-  type ApplicationReporterContextInterface,
 } from '../../reporting/application-report';
 import { ApplicationStoreInterface } from '../../store/application-store';
 import { LocationServiceInterface } from '../../../router/service/location-service';
@@ -47,11 +53,11 @@ class TestReporter implements ApplicationReportHandlerInterface {
     private readonly config: TestRuntimeConfig,
   ) {}
 
-  initialize(context: ApplicationReporterContextInterface): void | Promise<void> {
+  initialize(context: RuntimeContextInterface): void | Promise<void> {
     return TestReporter.initialize(this.config, context);
   }
 
-  report(report: ApplicationReport, context: ApplicationReporterContextInterface): void {
+  report(report: ApplicationReport, context: RuntimeContextInterface): void {
     TestReporter.report(report, context);
   }
 }
@@ -113,9 +119,133 @@ const createBridge = (initialState: unknown) => {
 };
 
 describe('Application reporters', () => {
+  it('releases an application when composition fails before its runtime context is bound', async () => {
+    const failure = new Error('Application bindings failed');
+    class FailingBindings implements BindingModuleInterface {
+      register(): void {
+        throw failure;
+      }
+    }
+    @UseBindings(FailingBindings)
+    class FailedApplication extends TestApplication {}
+    const disposeBridge = vi.fn();
+    const cleanup = vi.fn();
+    const app = new FailedApplication({
+      runtimeRetention: 'release',
+      back() {},
+      commit() {},
+      initialize() {},
+      dispose: disposeBridge,
+    });
+    expect(() => app.compose()).toThrow(failure);
+    app.scope.get(DisposableRegistryInterface).add(cleanup);
+    await expect(app.dispose()).resolves.toBeUndefined();
+    expect(disposeBridge).toHaveBeenCalledOnce();
+    expect(cleanup).toHaveBeenCalledOnce();
+    expect(app.lifecycle.phase).toBe('disposed');
+  });
+
+  it('can dispose before composition without constructing context-dependent services', async () => {
+    const app = new TestApplication();
+    await expect(app.dispose()).resolves.toBeUndefined();
+    expect(app.lifecycle.phase).toBe('disposed');
+  });
+
+  it('shares one application context across lifecycle participants without merging operation signals', async () => {
+    const contexts = new Map<string, RuntimeContextInterface>();
+    @Initializer()
+    class InitializerProbe {
+      execute(context: RuntimeContextInterface) {
+        contexts.set('initializer', context);
+      }
+    }
+    @Feature()
+    class FeatureProbe {
+      initialize(context: RuntimeContextInterface) {
+        contexts.set('feature', context);
+      }
+    }
+    @Metric()
+    class MetricProbe {
+      initialize(context: RuntimeContextInterface) {
+        contexts.set('metric', context);
+      }
+      track() {}
+    }
+    @Provider()
+    class ProviderProbe {
+      initialize(context: RuntimeContextInterface) {
+        contexts.set('provider', context);
+      }
+      dispose() {}
+    }
+    @Reporter()
+    class ReporterProbe {
+      initialize(context: RuntimeContextInterface) {
+        contexts.set('reporter', context);
+      }
+      report() {}
+    }
+    class UnifiedApplication extends TestApplication {
+      protected override configure(config: ApplicationConfiguratorInterface): void {
+        super.configure(config);
+        config.initializers([InitializerProbe]);
+        config.features([FeatureProbe]);
+        config.metrics([MetricProbe]);
+        config.providers([ProviderProbe]);
+      }
+    }
+    const app = new UnifiedApplication({
+      runtimeRetention: 'release',
+      back() {},
+      commit() {},
+      dispose() {},
+      initialize(context) {
+        contexts.set('bridge', context);
+      },
+    });
+    app.reporter([ReporterProbe]);
+    app.compose();
+    await app.initialize();
+    try {
+      await vi.waitFor(() => expect(contexts.size).toBe(6));
+      for (const context of contexts.values()) {
+        expect(context.app).toBe(app);
+        expect(context.session).toBe(app.scope.get(SessionRuntimeStateInterface));
+        expect(context.store).toBe(app.scope.get(ApplicationStoreInterface));
+        expect(context.disposables).toBe(app.scope.get(DisposableRegistryInterface));
+        expect(Object.isFrozen(context)).toBe(true);
+      }
+      expect(contexts.get('metric')!.signal).not.toBe(contexts.get('reporter')!.signal);
+    } finally {
+      await app.dispose();
+    }
+    expect(contexts.get('reporter')!.signal.aborted).toBe(true);
+  });
+
   beforeEach(() => {
     TestReporter.initialize.mockReset();
     TestReporter.report.mockReset();
+  });
+
+  it('provides the same application store to the bridge and reporter', async () => {
+    const initialize = vi.fn<RouterBridgeInterface['initialize']>();
+    const app = new TestApplication({
+      runtimeRetention: 'release',
+      back: () => undefined,
+      commit: () => undefined,
+      dispose: () => undefined,
+      initialize,
+    });
+    app.reporter([TestReporter]);
+    app.compose();
+    await app.initialize();
+    try {
+      const reporterContext = TestReporter.initialize.mock.calls[0]![1] as RuntimeContextInterface;
+      expect(initialize.mock.calls[0]![0].store).toBe(reporterContext.store);
+    } finally {
+      await app.dispose();
+    }
   });
 
   it('initializes configured reporters with application dependencies during compose', async () => {
@@ -127,7 +257,7 @@ describe('Application reporters', () => {
     await app.initialize();
 
     expect(TestReporter.initialize).toHaveBeenCalledOnce();
-    const context = TestReporter.initialize.mock.calls[0]![1] as ApplicationReporterContextInterface;
+    const context = TestReporter.initialize.mock.calls[0]![1] as RuntimeContextInterface;
     expect(TestReporter.initialize).toHaveBeenCalledWith(expect.any(TestRuntimeConfig), context);
     expect(context.app).toBe(app);
     expect(context.store).toBe(app.scope.get(ApplicationStoreInterface));
@@ -153,15 +283,13 @@ describe('Application reporters', () => {
     app.reporter([TestReporter]);
     app.compose();
     await app.initialize();
-    const context = TestReporter.initialize.mock.calls[0]![1] as ApplicationReporterContextInterface;
+    const context = TestReporter.initialize.mock.calls[0]![1] as RuntimeContextInterface;
     const store = app.scope.get(ApplicationStoreInterface);
     const reporter = app.scope.get(ApplicationReporterInterface);
     const observed: (TestRuntimeConfig | undefined)[] = [];
-    TestReporter.report.mockImplementation(
-      (_report: ApplicationReport, current: ApplicationReporterContextInterface) => {
-        observed.push(current.store.get(TestRuntimeConfig));
-      },
-    );
+    TestReporter.report.mockImplementation((_report: ApplicationReport, current: RuntimeContextInterface) => {
+      observed.push(current.store.get(TestRuntimeConfig));
+    });
 
     try {
       expect(context.store).toBe(store);
@@ -196,7 +324,7 @@ describe('Application reporters', () => {
     app.reporter([TestReporter]);
     app.compose();
     await app.initialize();
-    const context = TestReporter.initialize.mock.calls[0]![1] as ApplicationReporterContextInterface;
+    const context = TestReporter.initialize.mock.calls[0]![1] as RuntimeContextInterface;
     const listener = vi.fn();
     const unsubscribe = context.app.subscribeLocation(listener);
     const child = new RouteScope(app.scope, (registry) => {
@@ -242,7 +370,7 @@ describe('Application reporters', () => {
     first.compose();
     second.compose();
     await Promise.all([first.initialize(), second.initialize()]);
-    const contexts = TestReporter.initialize.mock.calls.map((call) => call[1] as ApplicationReporterContextInterface);
+    const contexts = TestReporter.initialize.mock.calls.map((call) => call[1] as RuntimeContextInterface);
     expect(contexts.map((context) => context.app)).toEqual([first, second]);
     expect(contexts[0]!.store).toBe(first.scope.get(ApplicationStoreInterface));
     expect(contexts[1]!.store).toBe(second.scope.get(ApplicationStoreInterface));
@@ -281,7 +409,7 @@ describe('Application reporters', () => {
       expect(TestReporter.report).not.toHaveBeenCalled();
       gate.resolve();
       await initialization;
-      const context = TestReporter.initialize.mock.calls[0]![1] as ApplicationReporterContextInterface;
+      const context = TestReporter.initialize.mock.calls[0]![1] as RuntimeContextInterface;
       await vi.waitFor(() =>
         expect(TestReporter.report).toHaveBeenCalledExactlyOnceWith(
           expect.objectContaining({ event: 'early.report' }),
@@ -313,7 +441,7 @@ describe('Application reporters', () => {
     app.reporter([FailedReporter, TestReporter]);
     app.compose();
     await app.initialize();
-    const context = TestReporter.initialize.mock.calls[0]![1] as ApplicationReporterContextInterface;
+    const context = TestReporter.initialize.mock.calls[0]![1] as RuntimeContextInterface;
     const failure = new Error('Bridge cleanup failed');
     source.bridge.dispose = () => {
       throw failure;

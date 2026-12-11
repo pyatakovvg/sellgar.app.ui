@@ -1,3 +1,4 @@
+import { installTestRuntimeContext } from '../../../runtime/context/runtime-context/__test__/runtime-context.fixture.ts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { SessionRuntimeState } from '../../../application/session/session-runtime-state';
@@ -294,8 +295,8 @@ configureWidgetRuntimeDefinition(OtherRegistryWidget);
 
 const createOwnerScope = (): ApplicationScope => {
   const scope = new ApplicationScope();
-
   scope.bindSession(new SessionRuntimeState());
+  installTestRuntimeContext(scope);
 
   return scope;
 };

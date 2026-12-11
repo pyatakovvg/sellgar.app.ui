@@ -1,27 +1,11 @@
+import { createTestRuntimeContext } from '../../../runtime/context/runtime-context/__test__/runtime-context.fixture';
 import { describe, expect, it, vi } from 'vitest';
 
-import type {
-  ApplicationReport,
-  ApplicationReportHandlerInterface,
-  ApplicationReporterContextInterface,
-} from '../application-report';
-
-import { SessionRuntimeState } from '../../session/session-runtime-state';
-import { ApplicationStore } from '../../store/application-store';
+import type { ApplicationReport, ApplicationReportHandlerInterface } from '../application-report';
 
 import { ApplicationReporter } from './application-reporter.ts';
 
-const context: ApplicationReporterContextInterface = {
-  app: {
-    lifecycle: { exception: null, phase: 'ready' },
-    location: null,
-    subscribe: () => () => undefined,
-    subscribeLocation: () => () => undefined,
-  },
-  session: new SessionRuntimeState(),
-  signal: new AbortController().signal,
-  store: new ApplicationStore(),
-};
+const context = createTestRuntimeContext();
 
 const report: ApplicationReport = {
   event: 'test.event',

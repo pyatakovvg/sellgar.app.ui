@@ -3,7 +3,6 @@ import type { MetadataValues } from '../../../../metadata/declaration/metadata';
 import { MetadataService } from '../../../../metadata/runtime/metadata-service';
 import { MetadataServiceInterface } from '../../../../metadata/service/metadata-service';
 import { SessionRuntimeStateInterface } from '../../../../application/session/session-runtime-state';
-import { ApplicationStoreInterface } from '../../../../application/store/application-store';
 import {
   type ApplicationFeatureInterface,
   type ApplicationFeatureToken,
@@ -13,7 +12,6 @@ import { RequestExecutor, RequestExecutorInterface } from '../../../../applicati
 import { DisposableRegistryInterface } from '../../../../application/disposable/disposable-registry';
 import {
   type ApplicationReportHandlerInterface,
-  type ApplicationReporterContextInterface,
   ApplicationReportDispatcherInterface,
   type ApplicationReporterDeclaration,
   ApplicationReporterInterface,
@@ -28,7 +26,7 @@ import { ClassTransformerRouterParamsConverter } from '../../../../router/params
 import { RouterParamsConverterInterface } from '../../../../router/params/router-params-converter';
 import { ApplicationLocationService, LocationServiceInterface } from '../../../../router/service/location-service';
 import type { LocationServiceListener, RouterLocationSnapshot } from '../../../../router/service/location-service';
-import type { RuntimeContextInterface } from '../../../context/runtime-context';
+import { RuntimeContextFactory, type RuntimeContextInterface } from '../../../context/runtime-context';
 import {
   ApplicationRouteQueryService,
   RouteQueryServiceInterface,
@@ -77,6 +75,15 @@ export class ApplicationScope extends RuntimeScope {
     });
   }
 
+  bindRuntimeContext(context: RuntimeContextInterface): void {
+    if (this.hasOwn(RuntimeContextFactory)) {
+      throw new Error('Application runtime context is already bound.');
+    }
+    this.register((registry) => {
+      registry.bind(RuntimeContextFactory).toConstantValue(new RuntimeContextFactory(context));
+    });
+  }
+
   disposeWidgetRuntimes(): Promise<void> {
     return this.widgetRuntimeRegistry.dispose();
   }
@@ -90,13 +97,12 @@ export class ApplicationScope extends RuntimeScope {
   }
 
   disposeMetrics(): Promise<void> {
+    if (!this.has(RuntimeContextFactory)) return Promise.resolve();
     return this.get(ApplicationMetric).dispose();
   }
 
-  activateReporters(
-    reporters: readonly ApplicationReporterDeclaration[],
-    context: RuntimeContextInterface,
-  ): Promise<void> {
+  activateReporters(reporters: readonly ApplicationReporterDeclaration[]): Promise<void> {
+    const context = this.get(RuntimeContextFactory).create();
     for (const reporter of reporters) {
       if (!isReporterToken(reporter)) {
         throw new Error('Reporter class must be decorated with @Reporter().');
@@ -132,12 +138,8 @@ export class ApplicationScope extends RuntimeScope {
       }
     });
 
-    const reporterContext: ApplicationReporterContextInterface = {
-      ...context,
-      store: this.get(ApplicationStoreInterface),
-    };
     const initialization = resolvedReporters.map(({ instance }) => {
-      return Promise.resolve().then(() => instance.initialize?.(reporterContext));
+      return Promise.resolve().then(() => instance.initialize?.(context));
     });
 
     return Promise.allSettled(initialization).then((results) => {
@@ -162,7 +164,7 @@ export class ApplicationScope extends RuntimeScope {
         });
       }
 
-      this.get(ApplicationReporter).activate(instances, reporterContext);
+      this.get(ApplicationReporter).activate(instances, context);
     });
   }
 

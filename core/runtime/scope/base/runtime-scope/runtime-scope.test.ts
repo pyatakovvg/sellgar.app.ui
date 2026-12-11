@@ -1,3 +1,4 @@
+import { installTestRuntimeContext } from '../../../context/runtime-context/__test__/runtime-context.fixture.ts';
 import { describe, expect, it } from 'vitest';
 import { RequestExecutorInterface } from '../../../../application/request/request-executor';
 import { SessionRuntimeState } from '../../../../application/session/session-runtime-state';
@@ -9,6 +10,7 @@ describe('Runtime scope request cancellation', () => {
   it('aborts descendant lifecycle signals and renews them on focus while keeping a shared executor', async () => {
     const app = new ApplicationScope();
     app.bindSession(new SessionRuntimeState());
+    installTestRuntimeContext(app);
     const page = new ModuleScope(app);
     const widget = new WidgetScope(page);
     const other = new ModuleScope(app);

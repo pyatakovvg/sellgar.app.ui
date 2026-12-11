@@ -343,13 +343,19 @@ export class RouteActivationRuntime<TPresentation = unknown> {
   ): Promise<PolicyBoundaryDecision> {
     this.assertNotDisposed();
 
-    return this.policyRunner.execute(this.definition[boundary], copyPolicyContext(context));
+    return this.policyRunner.execute(
+      this.definition[boundary],
+      this.routeScope.createContext(context.signal, { params: Object.freeze({ ...context.params }) }),
+    );
   }
 
   testCanMatch(context: RouteRuntimeContextInterface): Promise<boolean> {
     this.assertNotDisposed();
 
-    return this.policyRunner.test(this.definition.canMatch, copyPolicyContext(context));
+    return this.policyRunner.test(
+      this.definition.canMatch,
+      this.routeScope.createContext(context.signal, { params: Object.freeze({ ...context.params }) }),
+    );
   }
 
   prepare(context: RouteRuntimePrepareContext): Promise<void> {
@@ -557,11 +563,14 @@ export class RouteActivationRuntime<TPresentation = unknown> {
     this.assertActive();
 
     const execute = (): Promise<unknown> =>
-      this.getModuleRuntime().action(controllerToken, payload, {
-        params: this.getParams(),
-        props: EMPTY_PROPS,
-        signal: context.signal,
-      });
+      this.getModuleRuntime().action(
+        controllerToken,
+        payload,
+        this.routeScope.createContext(context.signal, {
+          params: this.getParams(),
+          props: EMPTY_PROPS,
+        }),
+      );
 
     return this.callbacks.executeAction?.({ execute, runtime: this, signal: context.signal }) ?? execute();
   }
@@ -702,11 +711,10 @@ export class RouteActivationRuntime<TPresentation = unknown> {
         await settleLoaderTasks([
           providerPipeline.hasPendingPreparation ? undefined : providerPipeline.prepare(providerContext),
           this.moduleRuntime?.load(
-            {
+            this.routeScope.createContext(abortController.signal, {
               params: { ...params },
               props: EMPTY_PROPS,
-              signal: abortController.signal,
-            },
+            }),
             navigationOperation,
           ),
         ]);
@@ -995,10 +1003,3 @@ const throwIfPreparationAborted = (signal: AbortSignal): void => {
     throw new Error('Подготовка runtime маршрута была прервана.');
   }
 };
-
-const copyPolicyContext = (context: RouteRuntimeContextInterface): RouteRuntimeContextInterface => ({
-  app: context.app,
-  params: Object.freeze({ ...context.params }),
-  session: context.session,
-  signal: context.signal,
-});

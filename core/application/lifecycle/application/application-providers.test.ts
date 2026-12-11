@@ -8,7 +8,7 @@ import { Inject } from '../../../di/injection/decorators';
 import type { ModuleExportResolverInterface } from '../../../module/resolution/module-export-resolver';
 import { Router } from '../../../router/declaration/router';
 import { Route } from '../../../router/declaration/route';
-import { Provider, type ProviderPrepareContextInterface } from '../../../runtime/provider/provider';
+import { Provider, type ProviderRuntimeContextInterface } from '../../../runtime/provider/provider';
 import type { ProviderToken } from '../../../runtime/provider/provider-token';
 import { WidgetDefinition, configureWidgetRuntimeDefinition } from '../../../widget/declaration/widget';
 import { WidgetPreloaderInterface } from '../../../widget/service/widget-preloader';
@@ -135,7 +135,7 @@ describe('Application providers', () => {
     @Provider()
     class StartupProvider {
       constructor(@Inject(WidgetPreloaderInterface) private readonly widgets: WidgetPreloaderInterface) {}
-      prepare(context: ProviderPrepareContextInterface) {
+      prepare(context: ProviderRuntimeContextInterface) {
         return this.widgets.preload(context, GlobalWidget);
       }
       dispose() {}
@@ -222,7 +222,7 @@ describe('Application providers', () => {
     let aborted = false;
     @Provider()
     class StartupProvider {
-      async prepare(context: ProviderPrepareContextInterface) {
+      async prepare(context: ProviderRuntimeContextInterface) {
         prepared();
         await new Promise<void>((resolve) =>
           context.signal.addEventListener(

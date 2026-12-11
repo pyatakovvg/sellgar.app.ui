@@ -2,14 +2,13 @@ import type {
   ApplicationControllerInterface,
   ApplicationReport,
   ApplicationReportHandlerInterface,
-  ApplicationReporterContextInterface,
   ApplicationStoreInterface,
   RouterLocationSnapshot,
   RuntimeContextInterface,
 } from '../core';
 
 export const checkApplicationContext = (
-  context: ApplicationReporterContextInterface,
+  context: RuntimeContextInterface,
   handler: ApplicationReportHandlerInterface,
   report: ApplicationReport,
 ): void => {

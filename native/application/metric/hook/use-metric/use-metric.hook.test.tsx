@@ -1,3 +1,4 @@
+import { installTestRuntimeContext } from '../../../../../core/runtime/context/runtime-context/__test__/runtime-context.fixture.ts';
 import { renderHook } from '@testing-library/react';
 import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
@@ -20,6 +21,7 @@ describe('useMetric (native)', () => {
       source!: string;
     }
     const scope = new ApplicationScope();
+    installTestRuntimeContext(scope);
     scope.activateMetrics([Adapter]);
     const wrapper: React.FC<React.PropsWithChildren> = ({ children }) => (
       <React.StrictMode>

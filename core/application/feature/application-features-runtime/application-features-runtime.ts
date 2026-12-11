@@ -148,7 +148,7 @@ export class ApplicationFeaturesRuntime extends ControllerOwnerRuntime<Record<st
 
         const source = this.createFeatureSource(token, 'initialize');
         const result = await executeRuntimeParticipant(source, () =>
-          initialize.call(instance, { signal: signal ?? NEVER_ABORTED_SIGNAL }),
+          initialize.call(instance, this.applicationScope.createContext(signal ?? NEVER_ABORTED_SIGNAL)),
         );
 
         return typeof result === 'function'

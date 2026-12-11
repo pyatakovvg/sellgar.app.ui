@@ -1,6 +1,6 @@
-export type ControllerArgs<TArgs extends object = object> = TArgs & {
-  readonly signal: AbortSignal;
-};
+import type { RuntimeContextInterface } from '../../../runtime/context/runtime-context';
+
+export type ControllerArgs<TArgs extends object = object> = RuntimeContextInterface & TArgs;
 
 export type WithParams<TParams, TNext extends object = object> = TNext & {
   readonly params: TParams;

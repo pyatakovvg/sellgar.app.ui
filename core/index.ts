@@ -1,7 +1,6 @@
 export { Feature } from './application/feature/application-feature';
 export type {
   ApplicationFeatureCleanup,
-  ApplicationFeatureInitializeContextInterface,
   ApplicationFeatureInterface,
   ApplicationFeatureResult,
   ApplicationFeatureToken,
@@ -17,7 +16,6 @@ export {
 } from './application/event/application-event';
 export {
   RequestExecutorInterface,
-  type RequestExecutionContext,
   type RequestExecutionOptions,
   type RequestMode,
   type RequestOperation,
@@ -39,10 +37,7 @@ export type {
   ApplicationLifecycleSnapshot,
 } from './application/lifecycle/application-lifecycle';
 export { ApplicationInitializerInterface, Initializer } from './application/initializer/application-initializer';
-export type {
-  ApplicationInitializerContextInterface,
-  ApplicationInitializerToken,
-} from './application/initializer/application-initializer';
+export type { ApplicationInitializerToken } from './application/initializer/application-initializer';
 export { Initializers } from './application/initializer/initializer';
 export type { ApplicationInitializerDeclaration } from './application/config/application-configurator';
 export { DisposableRegistryInterface } from './application/disposable/disposable-registry';
@@ -68,7 +63,6 @@ export type {
   ApplicationReportHandlerInterface,
   ApplicationReportInput,
   ApplicationReportLevel,
-  ApplicationReporterContextInterface,
   ApplicationReporterDeclaration,
 } from './application/reporting/application-report';
 export { Reporter } from './application/reporting/reporter';
@@ -76,7 +70,6 @@ export { MetricEvent } from './application/metric/declaration/metric-event';
 export type { MetricEventConstructor, MetricEventData } from './application/metric/declaration/metric-event';
 export { Metric } from './application/metric/declaration/metric';
 export type {
-  MetricInitializeContext,
   MetricInterface,
   MetricOptions,
   MetricPayload,
@@ -204,14 +197,9 @@ export type {
 export {
   Provider,
   ProviderInterface,
-  type ProviderActivateContextInterface,
   type ProviderCleanup,
-  type ProviderInitializeContextInterface,
-  type ProviderOperationContextInterface,
   type ProviderOptions,
-  type ProviderPrepareContextInterface,
   type ProviderResult,
-  type ProviderRevalidationContextInterface,
   type ProviderRuntimeContextInterface,
 } from './runtime/provider/provider';
 export type { RuntimeContextInterface } from './runtime/context/runtime-context';

@@ -6,13 +6,20 @@ import { SessionRuntimeState } from '../../session/session-runtime-state';
 import type { SessionExpirationNotifierInterface } from '../../session/session-expiration-notifier';
 import type { RequestInterceptorContext } from '../request-execution-chain';
 import { RequestExecutor } from './request-executor.ts';
+import { RuntimeContextFactory, type RuntimeContextInterface } from '../../../runtime/context/runtime-context';
+import { createTestRuntimeContext } from '../../../runtime/context/runtime-context/__test__/runtime-context.fixture';
 
 describe('RequestExecutor execution chains', () => {
-  it('preserves synchronous admission and the signal-only context of a plain run', async () => {
-    const executor = new RequestExecutor(new SessionRuntimeState());
-    const operation = vi.fn(async (context) => {
-      expect(Object.keys(context)).toEqual(['signal']);
+  it('preserves synchronous admission and exposes the common context to a plain run', async () => {
+    const application = createTestRuntimeContext();
+    const executor = new RequestExecutor(application.session, new RuntimeContextFactory(application));
+    const operation = vi.fn(async (context: RuntimeContextInterface) => {
+      expect(context.app).toBe(application.app);
+      expect(context.session).toBe(application.session);
+      expect(context.store).toBe(application.store);
+      expect(context.disposables).toBe(application.disposables);
       expect(context.signal).toBeInstanceOf(AbortSignal);
+      expect(context.signal).not.toBe(application.signal);
       return 'plain';
     });
 
@@ -22,7 +29,7 @@ describe('RequestExecutor execution chains', () => {
   });
 
   it('passes returned configurations through async transformations into the operation and response stage', async () => {
-    const executor = new RequestExecutor(new SessionRuntimeState());
+    const executor = createRequestExecutor(new SessionRuntimeState());
     let prepared!: RequestInterceptorContext;
     const response = vi.fn(<T>(value: T, config: RequestInterceptorContext) => {
       expect(config).toBe(prepared);
@@ -45,7 +52,7 @@ describe('RequestExecutor execution chains', () => {
   });
 
   it('supports returning the same extended configuration after changing its operation data', async () => {
-    const executor = new RequestExecutor(new SessionRuntimeState());
+    const executor = createRequestExecutor(new SessionRuntimeState());
     const result = executor.request
       .use((config) => ({ ...config, page: 1 }))
       .request.use((config) => {
@@ -58,7 +65,7 @@ describe('RequestExecutor execution chains', () => {
   });
 
   it('recovers with a returned configuration and retains the latest successful input on failure', async () => {
-    const executor = new RequestExecutor(new SessionRuntimeState());
+    const executor = createRequestExecutor(new SessionRuntimeState());
     const failure = new Error('Preparation failed');
     const chain = executor.request
       .use((config) => ({ ...config, page: 1 }))
@@ -75,7 +82,7 @@ describe('RequestExecutor execution chains', () => {
   });
 
   it('rejects a missing configuration instead of silently running with the old input', async () => {
-    const executor = new RequestExecutor(new SessionRuntimeState());
+    const executor = createRequestExecutor(new SessionRuntimeState());
     const operation = vi.fn(async () => 'must not run');
     // @ts-expect-error JavaScript consumers can omit the required return value.
     const chain = executor.request.use(() => {});
@@ -85,7 +92,7 @@ describe('RequestExecutor execution chains', () => {
   });
 
   it('allows the next rejection handler to recover an invalid configuration return', async () => {
-    const executor = new RequestExecutor(new SessionRuntimeState());
+    const executor = createRequestExecutor(new SessionRuntimeState());
     // @ts-expect-error JavaScript consumers can return an invalid value.
     const invalid = executor.request.use(() => null);
     const operation = vi.fn(async () => 'recovered');
@@ -102,7 +109,7 @@ describe('RequestExecutor execution chains', () => {
   });
 
   it.each(['signal', 'options'] as const)('rejects replacement of executor-owned %s', async (field) => {
-    const executor = new RequestExecutor(new SessionRuntimeState());
+    const executor = createRequestExecutor(new SessionRuntimeState());
     const operation = vi.fn(async () => 'must not run');
     const chain = executor.request.use((config) => ({
       ...config,
@@ -113,8 +120,49 @@ describe('RequestExecutor execution chains', () => {
     expect(operation).not.toHaveBeenCalled();
   });
 
+  it.each(['app', 'session', 'store', 'disposables'] as const)(
+    'rejects replacement of the shared application %s capability',
+    async (field) => {
+      const executor = createRequestExecutor();
+      const replacement = createTestRuntimeContext();
+      const operation = vi.fn(async () => 'must not run');
+      const chain = executor.request.use((config) => ({ ...config, [field]: replacement[field] }));
+      await expect(chain.run(operation)).rejects.toThrow('cannot replace application runtime capabilities');
+      expect(operation).not.toHaveBeenCalled();
+    },
+  );
+
+  it('preserves common capability identities through extended request and response stages', async () => {
+    const application = createTestRuntimeContext();
+    const executor = new RequestExecutor(application.session, new RuntimeContextFactory(application));
+    const observed: RuntimeContextInterface[] = [];
+    await expect(
+      executor.request
+        .use((context) => {
+          observed.push(context);
+          return { ...context, page: 1 };
+        })
+        .response.use((value, context) => {
+          observed.push(context);
+          return value;
+        })
+        .run(async (context) => {
+          observed.push(context);
+          return context.page;
+        }),
+    ).resolves.toBe(1);
+    expect(observed).toHaveLength(3);
+    for (const context of observed) {
+      expect(context.app).toBe(application.app);
+      expect(context.session).toBe(application.session);
+      expect(context.store).toBe(application.store);
+      expect(context.disposables).toBe(application.disposables);
+      expect(context.signal).toBe(observed[0]!.signal);
+    }
+  });
+
   it('keeps extended configuration values separate between parallel uses and plain runs', async () => {
-    const executor = new RequestExecutor(new SessionRuntimeState());
+    const executor = createRequestExecutor(new SessionRuntimeState());
     const bothEntered = deferred<void>();
     const releaseFirst = deferred<void>();
     const configurations: RequestInterceptorContext[] = [];
@@ -146,7 +194,7 @@ describe('RequestExecutor execution chains', () => {
   });
 
   it('does not run callbacks or configure the singleton when a chain is abandoned', async () => {
-    const executor = new RequestExecutor(new SessionRuntimeState());
+    const executor = createRequestExecutor(new SessionRuntimeState());
     const before = vi.fn((context: RequestInterceptorContext) => context);
     const after = vi.fn(<T>(value: T) => value);
 
@@ -159,7 +207,7 @@ describe('RequestExecutor execution chains', () => {
   });
 
   it('keeps separate interceptor snapshots when a configuration is branched', async () => {
-    const executor = new RequestExecutor(new SessionRuntimeState());
+    const executor = createRequestExecutor(new SessionRuntimeState());
     const common = vi.fn((context: RequestInterceptorContext) => context);
     const left = vi.fn((context: RequestInterceptorContext) => context);
     const right = vi.fn((context: RequestInterceptorContext) => context);
@@ -180,7 +228,7 @@ describe('RequestExecutor execution chains', () => {
   });
 
   it('isolates parallel chains and a plain run when they complete in reverse order', async () => {
-    const executor = new RequestExecutor(new SessionRuntimeState());
+    const executor = createRequestExecutor(new SessionRuntimeState());
     const firstPreparation = deferred<void>();
     const firstStarted = deferred<void>();
     const secondResponse = deferred<string>();
@@ -227,7 +275,7 @@ describe('RequestExecutor execution chains', () => {
   });
 
   it('executes both callback stages in registration order and preserves result inference', async () => {
-    const executor = new RequestExecutor(new SessionRuntimeState());
+    const executor = createRequestExecutor(new SessionRuntimeState());
     const events: string[] = [];
     const result = { id: 'profile' };
     const promise = executor.request
@@ -258,7 +306,7 @@ describe('RequestExecutor execution chains', () => {
   });
 
   it('recovers preparation at the next request rejection handler, not its paired handler', async () => {
-    const executor = new RequestExecutor(new SessionRuntimeState());
+    const executor = createRequestExecutor(new SessionRuntimeState());
     const error = new Error('Preparation failed');
     const paired = vi.fn();
     const skipped = vi.fn();
@@ -280,7 +328,7 @@ describe('RequestExecutor execution chains', () => {
   });
 
   it('passes an unrecovered preparation error to response rejection handlers without running the operation', async () => {
-    const executor = new RequestExecutor(new SessionRuntimeState());
+    const executor = createRequestExecutor(new SessionRuntimeState());
     const error = new Error('Preparation failed');
     const operation = vi.fn(async () => 'unused');
     const onRejected = vi.fn((cause: unknown): never => {
@@ -301,7 +349,7 @@ describe('RequestExecutor execution chains', () => {
   });
 
   it('passes response callback failures to subsequent rejection handlers without replacing the cause', async () => {
-    const executor = new RequestExecutor(new SessionRuntimeState());
+    const executor = createRequestExecutor(new SessionRuntimeState());
     const error = new Error('Response failed');
     const paired = vi.fn((cause: unknown): never => {
       throw cause;
@@ -326,7 +374,7 @@ describe('RequestExecutor execution chains', () => {
   it('allows a recovered 401 to continue through response callbacks without expiring the session', async () => {
     const session = new SessionRuntimeState();
     const notifier = { notify: vi.fn() } as SessionExpirationNotifierInterface;
-    const executor = new RequestExecutor(session, notifier);
+    const executor = createRequestExecutor(session, notifier);
     const error = new UnauthorizedException({ title: 'Recoverable response' });
     const response = vi.fn(<T>(value: T) => value);
     session.setAuthenticated();
@@ -352,7 +400,7 @@ describe('RequestExecutor execution chains', () => {
   it('keeps an anonymous unrecovered 401 as the original rejection', async () => {
     const session = new SessionRuntimeState();
     session.setAnonymous();
-    const executor = new RequestExecutor(session);
+    const executor = createRequestExecutor(session);
     const error = new UnauthorizedException({ title: 'Unauthorized' });
 
     await expect(
@@ -376,7 +424,7 @@ describe('RequestExecutor execution chains', () => {
         return notification.promise;
       }),
     } as SessionExpirationNotifierInterface;
-    const executor = new RequestExecutor(session, notifier);
+    const executor = createRequestExecutor(session, notifier);
     const releaseFirst = deferred<void>();
     const firstStarted = deferred<void>();
     const releaseSecond = deferred<void>();
@@ -419,7 +467,7 @@ describe('RequestExecutor execution chains', () => {
   });
 
   it('does not invoke preparation before a sequential task starts and preserves queue priority', async () => {
-    const executor = new RequestExecutor(new SessionRuntimeState());
+    const executor = createRequestExecutor(new SessionRuntimeState());
     const release = deferred<void>();
     const events: string[] = [];
     const first = executor.run({ mode: 'sequential', queueKey: 'shared' }, () => release.promise);
@@ -448,7 +496,7 @@ describe('RequestExecutor execution chains', () => {
   });
 
   it('does not start cancelled preparation and shares cancelPrevious with plain tasks', async () => {
-    const executor = new RequestExecutor(new SessionRuntimeState());
+    const executor = createRequestExecutor(new SessionRuntimeState());
     const release = deferred<void>();
     const first = executor.run({ mode: 'sequential', queueKey: 'shared' }, () => release.promise);
     const preparation = vi.fn();
@@ -468,7 +516,7 @@ describe('RequestExecutor execution chains', () => {
   });
 
   it('prevents the operation and error recovery after cancellation during preparation', async () => {
-    const executor = new RequestExecutor(new SessionRuntimeState());
+    const executor = createRequestExecutor(new SessionRuntimeState());
     const entered = deferred<void>();
     const release = deferred<void>();
     const operation = vi.fn(async () => 'late');
@@ -496,7 +544,7 @@ describe('RequestExecutor execution chains', () => {
   });
 
   it('discards a late response callback result after cancellation', async () => {
-    const executor = new RequestExecutor(new SessionRuntimeState());
+    const executor = createRequestExecutor(new SessionRuntimeState());
     const entered = deferred<void>();
     const release = deferred<void>();
     const next = vi.fn(<T>(value: T) => value);
@@ -517,7 +565,7 @@ describe('RequestExecutor execution chains', () => {
   });
 
   it('cancels chained and plain tasks together through cancelAll', async () => {
-    const executor = new RequestExecutor(new SessionRuntimeState());
+    const executor = createRequestExecutor(new SessionRuntimeState());
     const entered = deferred<void>();
     const release = deferred<void>();
     const signals: AbortSignal[] = [];
@@ -548,7 +596,7 @@ describe('RequestExecutor execution chains', () => {
   });
 
   it('lets a nested plain operation execute without entering the outer interceptors', async () => {
-    const executor = new RequestExecutor(new SessionRuntimeState());
+    const executor = createRequestExecutor(new SessionRuntimeState());
     const inner = vi.fn(async () => 'inner');
     const preparation = vi.fn(async (context: RequestInterceptorContext) => {
       await executor.run(inner);
@@ -561,7 +609,7 @@ describe('RequestExecutor execution chains', () => {
   });
 
   it('gives parallel uses of the same saved configuration independent execution contexts', async () => {
-    const executor = new RequestExecutor(new SessionRuntimeState());
+    const executor = createRequestExecutor(new SessionRuntimeState());
     const contexts: RequestInterceptorContext[] = [];
     const started = deferred<void>();
     const release = deferred<void>();
@@ -589,7 +637,7 @@ describe('RequestExecutor execution chains', () => {
 
   it('prevents a suspended chain from continuing after another task expires the session', async () => {
     const session = new SessionRuntimeState();
-    const executor = new RequestExecutor(session);
+    const executor = createRequestExecutor(session);
     const entered = deferred<void>();
     const release = deferred<void>();
     const callbackFinished = deferred<void>();
@@ -631,3 +679,9 @@ function deferred<T>() {
   });
   return { promise, resolve };
 }
+
+const createRequestExecutor = (
+  session = new SessionRuntimeState(),
+  notifier?: SessionExpirationNotifierInterface,
+): RequestExecutor =>
+  new RequestExecutor(session, new RuntimeContextFactory(createTestRuntimeContext({ session })), notifier);

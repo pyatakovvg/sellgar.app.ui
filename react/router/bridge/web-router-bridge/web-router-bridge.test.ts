@@ -7,6 +7,7 @@ import type { RouterBridgeInitializeContextInterface } from '../../../../core/ro
 import type { NavigationState } from '../../../../core/router/runtime/navigation-state';
 import type { NavigateServiceInterface } from '../../../../core/router/service/navigate-service';
 import { createCoreNavigate } from '../../../../core/router/service/navigate-service';
+import { createTestRuntimeContext } from '../../../../core/runtime/context/runtime-context/__test__/runtime-context.fixture';
 import { createWebRouterBridge } from './web-router-bridge.ts';
 
 class FirstRoute {}
@@ -52,6 +53,7 @@ describe('WebRouterBridge', () => {
     const bridge = createWebRouterBridge();
 
     await bridge.initialize({
+      ...createTestRuntimeContext(),
       back: vi.fn().mockResolvedValue(false),
       cancelNavigation: vi.fn().mockReturnValue(false),
       confirm: vi.fn().mockResolvedValue(true),
@@ -121,6 +123,7 @@ describe('WebRouterBridge', () => {
     const abortController = new AbortController();
 
     await bridge.initialize({
+      ...createTestRuntimeContext(),
       back: vi.fn().mockResolvedValue(false),
       cancelNavigation: vi.fn().mockReturnValue(false),
       confirm: vi.fn().mockResolvedValue(true),
@@ -136,6 +139,7 @@ describe('WebRouterBridge', () => {
     const replaceState = vi.spyOn(window.history, 'replaceState');
 
     bridge.commit(navigation(firstRoute), {
+      ...createTestRuntimeContext(),
       history: historyEntry('replace', 'navigation:1', 0, 1),
       locationAction: 'apply',
       signal: abortController.signal,
@@ -177,6 +181,7 @@ describe('WebRouterBridge', () => {
         },
       },
       {
+        ...createTestRuntimeContext(),
         history: historyEntry('replace', 'navigation:1', 0, 1),
         locationAction: 'apply',
         signal: new AbortController().signal,
@@ -197,6 +202,7 @@ describe('WebRouterBridge', () => {
     bridge.commit(
       { ...navigation(firstRoute), replace: true },
       {
+        ...createTestRuntimeContext(),
         history: historyEntry('replace', 'navigation:1', 0, 1),
         locationAction: 'preserve',
         signal: new AbortController().signal,
@@ -214,6 +220,7 @@ describe('WebRouterBridge', () => {
     controller.abort();
 
     bridge.commit(navigation(secondRoute), {
+      ...createTestRuntimeContext(),
       history: historyEntry('replace', 'navigation:1', 0, 1),
       locationAction: 'apply',
       signal: controller.signal,
@@ -229,6 +236,7 @@ describe('WebRouterBridge', () => {
     const abortController = new AbortController();
 
     await bridge.initialize({
+      ...createTestRuntimeContext(),
       back: vi.fn().mockResolvedValue(false),
       cancelNavigation: vi.fn().mockReturnValue(false),
       confirm: vi.fn().mockResolvedValue(true),
@@ -240,6 +248,7 @@ describe('WebRouterBridge', () => {
       signal: abortController.signal,
     });
     bridge.commit(navigation(secondRoute), {
+      ...createTestRuntimeContext(),
       history: historyEntry('push', 'navigation:2', 1, 2),
       locationAction: 'apply',
       signal: abortController.signal,
@@ -268,6 +277,7 @@ describe('WebRouterBridge', () => {
     const abortController = new AbortController();
 
     await bridge.initialize({
+      ...createTestRuntimeContext(),
       back: vi.fn().mockResolvedValue(false),
       cancelNavigation: vi.fn().mockReturnValue(false),
       confirm,
@@ -301,6 +311,7 @@ describe('WebRouterBridge', () => {
     const abortController = new AbortController();
 
     await bridge.initialize({
+      ...createTestRuntimeContext(),
       back: vi.fn().mockResolvedValue(false),
       cancelNavigation: vi.fn().mockReturnValue(false),
       confirm: vi.fn().mockResolvedValue(true),
@@ -335,6 +346,7 @@ describe('WebRouterBridge', () => {
     const abortController = new AbortController();
 
     await bridge.initialize({
+      ...createTestRuntimeContext(),
       back: vi.fn().mockResolvedValue(false),
       cancelNavigation: vi.fn().mockReturnValue(false),
       confirm: vi.fn().mockResolvedValue(true),

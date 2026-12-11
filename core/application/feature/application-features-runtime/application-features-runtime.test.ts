@@ -3,6 +3,8 @@ import { Controller, type ControllerArgs, type WithPayload } from '../../../cont
 import { UseBindings } from '../../../di/composition/use-bindings';
 import type { BindingRegistryInterface } from '../../../di/binding/binding-registry';
 import { ApplicationScope } from '../../../runtime/scope/kind/application-scope';
+import { RuntimeContextFactory, type RuntimeContextInterface } from '../../../runtime/context/runtime-context';
+import { installTestRuntimeContext } from '../../../runtime/context/runtime-context/__test__/runtime-context.fixture';
 import { RequestExecutor } from '../../request/request-executor';
 import { UnauthorizedException } from '../../../http/exception/http-exception';
 import { SessionRuntimeStateInterface } from '../../session/session-runtime-state';
@@ -18,7 +20,13 @@ const deferred = () => {
   return { promise, resolve };
 };
 
-const fixture = (options: { load?: () => Promise<void>; action?: (signal: AbortSignal) => Promise<void> } = {}) => {
+const fixture = (
+  options: {
+    load?: () => Promise<void>;
+    action?: (signal: AbortSignal) => Promise<void>;
+    initialize?: (context: RuntimeContextInterface) => void;
+  } = {},
+) => {
   const events: string[] = [];
   let value = 0;
   @Controller()
@@ -49,8 +57,9 @@ const fixture = (options: { load?: () => Promise<void>; action?: (signal: AbortS
   @UseBindings(Bindings)
   @Feature()
   class TestFeature implements ApplicationFeatureInterface {
-    initialize() {
+    initialize(context: RuntimeContextInterface) {
       events.push('feature.initialize');
+      options.initialize?.(context);
       return () => {
         events.push('feature.initialize.cleanup');
       };
@@ -61,6 +70,7 @@ const fixture = (options: { load?: () => Promise<void>; action?: (signal: AbortS
   }
   const scope = new ApplicationScope();
   scope.bindSession(new SessionRuntimeState());
+  const context = installTestRuntimeContext(scope, { session: scope.get(SessionRuntimeStateInterface) });
   const features = scope.activateFeatures([TestFeature]);
   const runtime = new ApplicationFeaturesRuntime(scope, [TestFeature], features);
   const dispose = async () => {
@@ -68,16 +78,36 @@ const fixture = (options: { load?: () => Promise<void>; action?: (signal: AbortS
     await scope.disposeProviders();
     scope.dispose();
   };
-  return { runtime, scope, events, Counter, dispose };
+  return { runtime, scope, context, events, Counter, dispose };
 };
 
 describe('application feature controller lifecycle', () => {
+  it('provides shared application capabilities with the current feature preparation signal', async () => {
+    const initialize = vi.fn<(context: RuntimeContextInterface) => void>();
+    const f = fixture({ initialize });
+    const controller = new AbortController();
+    try {
+      await f.runtime.load({ signal: controller.signal });
+      const context = initialize.mock.calls[0]![0];
+      expect(context.app).toBe(f.context.app);
+      expect(context.session).toBe(f.context.session);
+      expect(context.store).toBe(f.context.store);
+      expect(context.disposables).toBe(f.context.disposables);
+      expect(context.signal).toBe(controller.signal);
+      controller.abort();
+      expect(context.signal.aborted).toBe(true);
+      expect(f.context.signal.aborted).toBe(false);
+    } finally {
+      await f.dispose();
+    }
+  });
+
   it('accepts another loader after a protected 401 interrupted its previous request', async () => {
     let load = async () => {};
     const f = fixture({ load: () => load() });
     const session = f.scope.get(SessionRuntimeStateInterface);
     session.setAuthenticated();
-    const requests = new RequestExecutor(session);
+    const requests = new RequestExecutor(session, new RuntimeContextFactory(f.context));
     const started = vi.fn();
     try {
       await f.runtime.load();
@@ -157,6 +187,7 @@ describe('application feature controller lifecycle', () => {
 
     const scope = new ApplicationScope();
     scope.bindSession(new SessionRuntimeState());
+    installTestRuntimeContext(scope, { session: scope.get(SessionRuntimeStateInterface) });
     const tokens = [ReadyFeature, FailedFeature] as const;
     const features = scope.activateFeatures(tokens);
     const runtime = new ApplicationFeaturesRuntime(scope, tokens, features);

@@ -1,3 +1,4 @@
+import type { RuntimeContextFactory } from '../../../runtime/context/runtime-context';
 import { createRuntimeInterruption } from '../../../runtime/operation/runtime-interruption';
 import type { RequestOperation } from '../request-executor';
 import type {
@@ -21,45 +22,53 @@ interface RequestPipelineExecution {
 /** Immutable transformation chain; every execution owns its current configuration. */
 export class RequestInterceptorPipeline<TContext extends RequestInterceptorContext> {
   private constructor(
+    private readonly contextFactory: RuntimeContextFactory,
     private readonly prepare: (execution: RequestPipelineExecution) => Promise<TContext>,
     private readonly responses: readonly ResponseInterceptor[] = [],
   ) {}
 
-  static initial(): RequestInterceptorPipeline<RequestInterceptorContext> {
-    return new RequestInterceptorPipeline((execution) => Promise.resolve(execution.current));
+  static initial(contextFactory: RuntimeContextFactory): RequestInterceptorPipeline<RequestInterceptorContext> {
+    return new RequestInterceptorPipeline(contextFactory, (execution) => Promise.resolve(execution.current));
   }
 
   withRequest<TNext extends TContext>(
     onFulfilled: RequestFulfilledHandler<TContext, TNext>,
     onRejected?: RequestRejectedHandler<TNext>,
   ): RequestInterceptorPipeline<TNext> {
-    return new RequestInterceptorPipeline((execution) => {
-      const prepared = this.prepare(execution).then(
-        (context) => {
-          this.assertActive(execution);
-          return onFulfilled(context);
-        },
-        (error: unknown) => {
-          this.assertActive(execution);
-          if (!onRejected) throw error;
-          return onRejected(error, execution.current);
-        },
-      );
+    return new RequestInterceptorPipeline(
+      this.contextFactory,
+      (execution) => {
+        const prepared = this.prepare(execution).then(
+          (context) => {
+            this.assertActive(execution);
+            return onFulfilled(context);
+          },
+          (error: unknown) => {
+            this.assertActive(execution);
+            if (!onRejected) throw error;
+            return onRejected(error, execution.current);
+          },
+        );
 
-      return prepared.then((context) => {
-        this.assertActive(execution);
-        this.assertConfiguration(context, execution.initial);
-        execution.current = context;
-        return context;
-      });
-    }, this.responses);
+        return prepared.then((context) => {
+          this.assertActive(execution);
+          this.assertConfiguration(context, execution.initial);
+          execution.current = context;
+          return context;
+        });
+      },
+      this.responses,
+    );
   }
 
   withResponse(
     onFulfilled?: ResponseFulfilledHandler,
     onRejected?: ResponseRejectedHandler,
   ): RequestInterceptorPipeline<TContext> {
-    return new RequestInterceptorPipeline(this.prepare, [...this.responses, { onFulfilled, onRejected }]);
+    return new RequestInterceptorPipeline(this.contextFactory, this.prepare, [
+      ...this.responses,
+      { onFulfilled, onRejected },
+    ]);
   }
 
   execute<T>(operation: RequestOperation<T, TContext>, initial: RequestInterceptorContext): Promise<T> {
@@ -92,6 +101,9 @@ export class RequestInterceptorPipeline<TContext extends RequestInterceptorConte
     }
     if (context.signal !== initial.signal || context.options !== initial.options) {
       throw new TypeError('Request interceptor cannot replace the execution signal or queue options.');
+    }
+    if (!this.contextFactory.preserves(context, initial)) {
+      throw new TypeError('Request interceptor cannot replace application runtime capabilities.');
     }
   }
 

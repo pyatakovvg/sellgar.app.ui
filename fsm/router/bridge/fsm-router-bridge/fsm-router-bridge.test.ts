@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
+import { createTestRuntimeContext } from '../../../../core/runtime/context/runtime-context/__test__/runtime-context.fixture';
+import type { RuntimeContextInterface } from '../../../../core/runtime/context/runtime-context';
 
 import type { RouterBridgeInitializeContextInterface } from '../../../../core/router/bridge/router-bridge';
 import type {
@@ -14,6 +16,19 @@ interface TestSnapshot {
 }
 
 describe('FsmRouterBridge', () => {
+  it('passes the complete application context unchanged to the source before receiving any snapshot', async () => {
+    const source = new TestFsmSnapshotSource();
+    const subscribe = vi.spyOn(source, 'subscribe');
+    const context = createContext(vi.fn(async () => true));
+    const bridge = createFsmRouterBridge({ routingKey: 'route', source });
+    const initialization = bridge.initialize(context);
+    expect(subscribe).toHaveBeenCalledWith(expect.any(Function), context);
+    expect(subscribe.mock.calls[0]![1]).toBe(context);
+    await source.publish({ route: 'initial' });
+    await initialization;
+    await bridge.dispose();
+  });
+
   it('keeps initialization pending until the first snapshot is restored', async () => {
     const snapshot = Object.freeze({
       route: 'customer.cash-in.accepting',
@@ -165,6 +180,7 @@ describe('FsmRouterBridge', () => {
     expect(() => bridge.back()).toThrow('FSM RouterBridge не поддерживает back navigation.');
     expect(() =>
       bridge.commit({} as never, {
+        ...createTestRuntimeContext(),
         history: {} as never,
         locationAction: 'apply',
         signal: new AbortController().signal,
@@ -179,7 +195,10 @@ class TestFsmSnapshotSource implements FsmSnapshotSourceInterface<TestSnapshot> 
 
   private listener: FsmSnapshotSourceListener<TestSnapshot> | null = null;
 
-  subscribe(listener: FsmSnapshotSourceListener<TestSnapshot>): FsmSnapshotSourceSubscription {
+  subscribe(
+    listener: FsmSnapshotSourceListener<TestSnapshot>,
+    _context: RuntimeContextInterface,
+  ): FsmSnapshotSourceSubscription {
     this.listener = listener;
 
     return { dispose: this.dispose };
@@ -195,6 +214,7 @@ const createContext = (
   signal: AbortSignal = new AbortController().signal,
 ): RouterBridgeInitializeContextInterface => {
   return {
+    ...createTestRuntimeContext(),
     back: async () => false,
     cancelNavigation: () => false,
     confirm: async () => true,

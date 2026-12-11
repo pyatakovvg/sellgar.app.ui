@@ -1,3 +1,4 @@
+import { RuntimeContextFactory, type RuntimeContextInterface } from '../../../context/runtime-context';
 import { Container, ContainerModule } from 'inversify';
 import type { ServiceIdentifier } from 'inversify';
 
@@ -37,6 +38,15 @@ export abstract class RuntimeScope {
     this.container = new Container({
       parent: parent?.container,
     });
+  }
+
+  createContext(signal: AbortSignal): RuntimeContextInterface;
+  createContext<const TData extends object>(
+    signal: AbortSignal,
+    data: TData,
+  ): Omit<TData, keyof RuntimeContextInterface> & RuntimeContextInterface;
+  createContext(signal: AbortSignal, data: object = {}): RuntimeContextInterface {
+    return this.get(RuntimeContextFactory).create(signal, data);
   }
 
   getRequestSignal(): AbortSignal {

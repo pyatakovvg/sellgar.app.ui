@@ -1,16 +1,11 @@
 import type { DependencyConstructor } from '../../../di/binding/binding-builder';
-
-export interface ApplicationFeatureInitializeContextInterface {
-  readonly signal: AbortSignal;
-}
+import type { RuntimeContextInterface } from '../../../runtime/context/runtime-context';
 
 export type ApplicationFeatureCleanup = () => void | Promise<void>;
 export type ApplicationFeatureResult = void | ApplicationFeatureCleanup;
 
 export interface ApplicationFeatureInterface {
-  initialize?(
-    context: ApplicationFeatureInitializeContextInterface,
-  ): ApplicationFeatureResult | Promise<ApplicationFeatureResult>;
+  initialize?(context: RuntimeContextInterface): ApplicationFeatureResult | Promise<ApplicationFeatureResult>;
 
   dispose?(): void | Promise<void>;
 }

@@ -1,3 +1,4 @@
+import { installTestRuntimeContext } from '../../../../core/runtime/context/runtime-context/__test__/runtime-context.fixture.ts';
 import { fireEvent, render, screen } from '@testing-library/react';
 import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
@@ -57,6 +58,7 @@ describe('native projected layout content', () => {
 
 const createRuntime = (route: Route): RouteActivationRuntime<ModuleMetadata> => {
   const scope = new ApplicationScope();
+  installTestRuntimeContext(scope);
   const snapshot = Object.freeze({ phase: 'active', exception: null });
   return {
     route,

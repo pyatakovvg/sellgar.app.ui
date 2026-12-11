@@ -1,3 +1,4 @@
+import { installTestRuntimeContext } from '../../../../core/runtime/context/runtime-context/__test__/runtime-context.fixture.ts';
 import React from 'react';
 import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
@@ -19,6 +20,7 @@ describe.each([
 ] as const)('useMetadata (%s)', (_renderer, useMetadata, RuntimeScopeProvider) => {
   it('shares the scoped service, reacts to writes and resets, and balances StrictMode subscriptions', () => {
     const app = new ApplicationScope();
+    installTestRuntimeContext(app);
     app.bindMetadata({ title: 'Кабинет' });
     const module = new ModuleScope(app);
     module.bindMetadata({ title: 'Заказы', description: 'Список заказов' });
@@ -71,6 +73,7 @@ describe.each([
 
   it('uses the nearest owner, isolates frame writes and changes subscriptions when the provider changes', () => {
     const app = new ApplicationScope();
+    installTestRuntimeContext(app);
     app.bindMetadata({ title: 'Кабинет' });
     const page = new ModuleScope(app);
     page.bindMetadata({ title: 'Заказы' });

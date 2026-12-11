@@ -1,3 +1,4 @@
+import { installTestRuntimeContext } from '../../../../core/runtime/context/runtime-context/__test__/runtime-context.fixture.ts';
 import { render, screen, waitFor } from '@testing-library/react';
 import React from 'react';
 import { ApplicationFeaturesRuntime } from '../../../../core/application/feature/application-features-runtime';
@@ -45,6 +46,7 @@ describe('ApplicationHost', () => {
     class RouteLayout {}
     const route = new Route({ layouts: [RouteLayout], load: async () => ({}) });
     const scope = new ApplicationScope();
+    installTestRuntimeContext(scope);
     const routeSnapshot = Object.freeze({ exception: null, phase: 'preparing' });
     const routeRuntime = {
       route,
@@ -115,6 +117,7 @@ describe('ApplicationHost', () => {
     const lifecycle = { exception: null, phase: 'ready' as const };
     const navigation = { decision: null, navigation: undefined, pending: null };
     const scope = new ApplicationScope();
+    installTestRuntimeContext(scope);
     const source: ApplicationViewSource = {
       featuresRuntime: new ApplicationFeaturesRuntime(scope, [], []),
       components: { failed: <div>application failed</div> },
@@ -166,6 +169,7 @@ describe('ApplicationHost', () => {
     const lifecycle = { exception: null, phase: 'ready' as const };
     const navigation = { decision: null, navigation: undefined, pending: null };
     const scope = new ApplicationScope();
+    installTestRuntimeContext(scope);
     const source: ApplicationViewSource = {
       featuresRuntime: new ApplicationFeaturesRuntime(scope, [], []),
       components: { failed: <div>application failed</div> },

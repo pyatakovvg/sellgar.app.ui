@@ -1,3 +1,4 @@
+import type { RuntimeContextInterface } from '../../context/runtime-context';
 import type { DependencyToken } from '../../../di/token/dependency-token';
 import { ApplicationReportDispatcherInterface } from '../../../application/reporting/application-report';
 import { captureRuntimeFailure, throwRuntimeOperationError } from '../../failure/runtime-failure-signal';
@@ -11,13 +12,9 @@ import {
 import { getProviderMetadata } from '../provider-metadata';
 import {
   bindProviderScope,
-  type ProviderActivateContextInterface,
   type ProviderCleanup,
-  type ProviderInitializeContextInterface,
   type ProviderInterface,
-  type ProviderPrepareContextInterface,
   type ProviderResult,
-  type ProviderRevalidationContextInterface,
   type ProviderRuntimeContextInterface,
 } from '../provider';
 import type { ProviderToken } from '../provider-token';
@@ -44,8 +41,7 @@ interface RetainedProviderResult {
   readonly source: RuntimeFailureSource;
 }
 
-type ProviderHookContext<TProps extends object> =
-  ProviderActivateContextInterface | ProviderInitializeContextInterface | ProviderRuntimeContextInterface<TProps>;
+type ProviderHookContext<TProps extends object> = RuntimeContextInterface | ProviderRuntimeContextInterface<TProps>;
 
 export class ProviderPipeline<TProps extends object = object> {
   private readonly applicationProviders: ResolvedApplicationProvider<TProps>[];
@@ -103,10 +99,7 @@ export class ProviderPipeline<TProps extends object = object> {
     if (this.initialized) return Promise.resolve();
     if (this.initializationPromise) return this.initializationPromise;
 
-    const runtimeContext = bindProviderScope<ProviderInitializeContextInterface>(
-      { signal: context.signal },
-      context.scope,
-    );
+    const runtimeContext = bindProviderScope(context.scope.createContext(context.signal), context.scope);
     const promise = settleOperations([
       this.runRuntimeHook('initialize', runtimeContext, this.initializationCleanups),
       ...this.applicationProviders.map(({ lease }) => lease.initialize()),
@@ -164,12 +157,11 @@ export class ProviderPipeline<TProps extends object = object> {
     }
 
     const cleanups: RetainedProviderResult[] = [];
-    const providerContext = bindProviderScope<ProviderPrepareContextInterface<TProps>>(
-      {
+    const providerContext = bindProviderScope(
+      context.scope.createContext(context.signal, {
         params: Object.freeze({ ...context.params }),
         props: Object.freeze({ ...context.props }) as Readonly<TProps>,
-        signal: context.signal,
-      },
+      }),
       context.scope,
     );
 
@@ -196,10 +188,7 @@ export class ProviderPipeline<TProps extends object = object> {
     if (this.pendingActivationCleanups || this.active) return;
 
     const cleanups: RetainedProviderResult[] = [];
-    const runtimeContext = bindProviderScope<ProviderActivateContextInterface>(
-      { signal: context.signal },
-      context.scope,
-    );
+    const runtimeContext = bindProviderScope(context.scope.createContext(context.signal), context.scope);
 
     this.pendingActivationCleanups = cleanups;
 
@@ -276,12 +265,11 @@ export class ProviderPipeline<TProps extends object = object> {
       throw new Error('Неактивный ProviderPipeline нельзя ревалидировать.');
     }
 
-    const providerContext = bindProviderScope<ProviderRevalidationContextInterface<TProps>>(
-      {
+    const providerContext = bindProviderScope(
+      context.scope.createContext(context.signal, {
         params: Object.freeze({ ...context.params }),
         props: Object.freeze({ ...context.props }) as Readonly<TProps>,
-        signal: context.signal,
-      },
+      }),
       context.scope,
     );
 
