@@ -6,6 +6,8 @@ import { captureModuleSnapshot } from '../../../module/runtime/module-session';
 import ModuleClientEntry from '../../../module/rendering/client-entry';
 import { getLayoutScopeRegistry } from '../../runtime/server-layout';
 
+import { renderPolicyRejection } from '../../../policy/rendering/policy-rejection';
+
 export interface LayoutSegmentProps extends Pick<ModulePageProps, 'params'> {
   readonly children: React.ReactNode;
 }
@@ -18,7 +20,7 @@ export function withLayout(_load: ModuleLoader, entryId?: string) {
   return async function SellgarSegmentLayout(props: LayoutSegmentProps) {
     await connection();
     const registry = await getLayoutScopeRegistry();
-    const session = await registry.ensure(entryId, { ...(await props.params) });
+    const session = await registry.ensure(entryId, { ...(await props.params) }).catch(renderPolicyRejection);
     const snapshot = captureModuleSnapshot(session.runtime, {
       kind: 'layout',
       id: session.id,

@@ -68,6 +68,10 @@ export class ClientModule implements ControllerRuntimeContextValue {
       const session = createModuleRuntime(app, async () => this.exports, this.snapshot.id, {
         kind: this.snapshot.kind,
         parent,
+        onPolicyRejection: (error) => {
+          this.error = error;
+          this.emit();
+        },
       });
       const abort = session.abort;
       const unsubscribe = session.runtime.subscribe(() => {

@@ -2,18 +2,21 @@ import { MetadataServiceInterface } from '../../../../core/metadata/service/meta
 import 'reflect-metadata';
 
 import type { DependencyToken } from '../../../../core/di/token/dependency-token';
-import { ModuleRuntime } from '../../../../core/module/runtime/module-runtime';
+import type { ModuleRuntime } from '../../../../core/module/runtime/module-runtime';
 import { RuntimeScope } from '../../../../core/runtime/scope/base/runtime-scope';
 import { getApplicationRuntime, type Application } from '../../../application/lifecycle/application';
 import { EntryExportResolver } from '../../../runtime/resolution/entry-export-resolver';
 import type { RuntimeEntryKind, RuntimeEntryPresentation } from '../../../runtime/contract/runtime-entry';
 import type { ModuleLoader, ModuleSnapshot } from '../../contract/module-snapshot';
 
+import { PolicyModuleRuntime } from '../policy-module-runtime';
+import type { NextPolicyRejection } from '../../../policy/runtime/policy-rejection';
+
 export const moduleResolver = new EntryExportResolver();
 
 export interface ModuleSession {
   readonly id: string;
-  readonly runtime: ModuleRuntime<RuntimeEntryPresentation>;
+  readonly runtime: PolicyModuleRuntime;
   readonly abort: AbortController;
   retainChild(child: ModuleSession): () => void;
   dispose(): Promise<void>;
@@ -22,6 +25,7 @@ export interface ModuleSession {
 export interface ModuleSessionOptions {
   readonly kind?: RuntimeEntryKind;
   readonly parent?: ModuleSession;
+  readonly onPolicyRejection?: (error: NextPolicyRejection) => void;
 }
 
 export function createModuleRuntime(
@@ -32,10 +36,14 @@ export function createModuleRuntime(
 ): ModuleSession {
   const application = getApplicationRuntime(app);
   const scope = options.parent?.runtime.getActiveModule().scope ?? application.scope;
-  const runtime = new ModuleRuntime<RuntimeEntryPresentation>(scope, load, new EntryExportResolver(options.kind), {
-    kind: 'route',
+  const runtime = new PolicyModuleRuntime(
+    scope,
+    load,
     id,
-  });
+    options.kind,
+    options.parent?.runtime,
+    options.onPolicyRejection,
+  );
   const abort = new AbortController();
   const children = new Set<ModuleSession>();
   let unregister = () => {};

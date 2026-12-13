@@ -12,6 +12,8 @@ import { captureModuleSnapshot, createModuleRuntime } from '../../runtime/module
 import ModuleClientEntry from '../client-entry';
 import { getLayoutScopeRegistry } from '../../../layout/runtime/server-layout';
 
+import { renderPolicyRejection } from '../../../policy/rendering/policy-rejection';
+
 /** The plugin supplies the static client entry and generateMetadata without serializing classes. */
 export function withModule(load: ModuleLoader, moduleId?: string, managedMetadata = true) {
   if (!moduleId)
@@ -63,7 +65,7 @@ export function withModule(load: ModuleLoader, moduleId?: string, managedMetadat
     }
   });
   const resolve = async (props: ModulePageProps) =>
-    prepare(serialize(await props.params), serialize(await props.searchParams));
+    prepare(serialize(await props.params), serialize(await props.searchParams)).catch(renderPolicyRejection);
 
   async function SellgarModulePage(props: ModulePageProps) {
     const { snapshot } = await resolve(props);

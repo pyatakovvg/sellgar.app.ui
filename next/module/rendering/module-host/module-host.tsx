@@ -17,6 +17,8 @@ import { ModuleContext } from '../../runtime/module-context';
 import { NavigationContext } from '../../../router/runtime/navigation-context';
 import { ModuleNavigationContent } from '../module-navigation-content';
 
+import { renderPolicyRejection } from '../../../policy/rendering/policy-rejection';
+
 interface IProps {
   readonly children?: React.ReactNode;
   readonly moduleExports: ModuleExports;
@@ -66,7 +68,7 @@ export function ModuleHost(props: IProps) {
     if (ready) page.current?.ready();
   }, [ready, module, navigation]);
 
-  if (error !== null) throw error;
+  if (error !== null) renderPolicyRejection(error);
   const presentation = module.definition.presentation;
   let content: React.ReactNode;
   if (presentation.kind === 'layout') {

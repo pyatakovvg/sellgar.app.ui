@@ -66,6 +66,12 @@ function fixture(fail = false, loading = Promise.resolve()) {
     exports,
     require(id) {
       if (id === 'server-only') return {};
+      if (id.endsWith('/policy-rejection'))
+        return {
+          renderPolicyRejection(error) {
+            throw error;
+          },
+        };
       if (id === 'react') return { cache };
       if (id === 'react/jsx-runtime') return { jsx: (type, props, key) => ({ type, props, key }) };
       if (id === 'node:crypto') return { randomUUID: () => 'request-module-id' };

@@ -14,6 +14,14 @@ import { ClientModule } from '../client-module';
 import { captureModuleSnapshot, createModuleRuntime, hydrateModuleSession } from './module-session';
 import { NextNavigateServiceInterface } from '../../../router/service/navigate-service';
 
+import { Module as NextModule } from '../../declaration/module';
+import { Layout as NextLayout } from '../../../layout/declaration/layout';
+import { Policy, PolicyInterface } from '../../../../core/policy/contract/policy';
+import type { NextPolicyContext } from '../../../policy/declaration/policy-boundary';
+import { NextPolicyRejection } from '../../../policy/runtime/policy-rejection';
+import { renderPolicyRejection } from '../../../policy/rendering/policy-rejection';
+import { RevalidateServiceInterface } from '../../../../core/revalidate/contract/revalidate-service';
+
 function fixture(hanging = false) {
   const calls = { loaders: 0, disposed: 0 };
   const events: string[] = [];
@@ -388,4 +396,303 @@ test('application disposal aborts an outstanding module load and releases its co
   await rejected;
   assert.equal(session.abort.signal.aborted, true);
   assert.equal(value.calls.disposed, 1);
+});
+
+function policyFixture(redirectTo?: string) {
+  const events: string[] = [];
+  const contexts: NextPolicyContext[] = [];
+  const state = {
+    fail: '',
+    error: undefined as Error | undefined,
+    wait: undefined as Promise<void> | undefined,
+    loads: 0,
+    actions: 0,
+  };
+  abstract class AuthorizationState {
+    abstract fail: string;
+  }
+  @Policy()
+  class MatchPolicy extends PolicyInterface<NextPolicyContext> {
+    constructor(@Inject(AuthorizationState) private readonly authorization: AuthorizationState) {
+      super();
+    }
+    async execute(context: NextPolicyContext, options?: { name: string }) {
+      const name = options!.name;
+      events.push(name);
+      contexts.push(context);
+      if (state.wait) await state.wait;
+      if (state.error) throw state.error;
+      return this.authorization.fail === name ? { type: 'fail' as const } : { type: 'pass' as const };
+    }
+  }
+  @Controller()
+  class PageController {
+    loader() {
+      events.push('loader');
+      return ++state.loads;
+    }
+    action() {
+      events.push('action');
+      return ++state.actions;
+    }
+  }
+  @Provider()
+  class PageProvider {
+    dispose() {}
+    initialize() {
+      events.push('initialize');
+    }
+    prepare() {
+      events.push('prepare');
+    }
+  }
+  class Bindings {
+    register(registry: BindingRegistryInterface) {
+      registry.bind(AuthorizationState).toConstantValue(state);
+      registry.bind(PageController).toSelf().inSingletonScope();
+    }
+  }
+  const declaration = (name: string) => MatchPolicy.configure().withOptions({ name });
+  @UseBindings(Bindings)
+  @NextModule({
+    view: () => null,
+    providers: [PageProvider],
+    canMatch: [declaration('match.page')],
+    canActivate: [declaration('activate.page')],
+    canAction: [declaration('action.page')],
+    onForbidden: redirectTo ? { redirectTo } : undefined,
+  })
+  class PageModule {}
+  @UseBindings(Bindings)
+  @NextLayout({
+    view: () => null,
+    canMatch: [declaration('match.layout')],
+    canActivate: [declaration('activate.layout')],
+    canAction: [declaration('action.layout')],
+    onForbidden: { redirectTo: '/sign-in' },
+  })
+  class PrivateLayout {}
+  return { state, events, contexts, PageController, PageModule, PrivateLayout, declaration };
+}
+
+async function policySession(value: ReturnType<typeof policyFixture>) {
+  const app = await startApplication(() => new Application());
+  const rejections: NextPolicyRejection[] = [];
+  const session = createModuleRuntime(app, async () => ({ PageModule: value.PageModule }), 'policy-page', {
+    onPolicyRejection: (error) => rejections.push(error),
+  });
+  const context = getApplicationRuntime(app).scope.createContext(session.abort.signal, {
+    params: { id: 'page' },
+    props: { searchParams: { filter: 'active' } },
+  });
+  return { app, session, context, rejections };
+}
+
+test('Next denial runs before provider initialization, preparation and loaders', async () => {
+  const value = policyFixture('/sign-in');
+  value.state.fail = 'match.page';
+  const { app, session, context, rejections } = await policySession(value);
+  try {
+    await assert.rejects(
+      session.runtime.load(context),
+      (error: unknown) => error instanceof NextPolicyRejection && error.redirectTo === '/sign-in',
+    );
+    assert.deepEqual(value.events, ['match.page']);
+    assert.equal(value.state.loads, 0);
+    assert.equal(rejections.length, 1);
+    assert.equal(session.runtime.getActiveModuleOrNull(), null);
+  } finally {
+    await app.dispose();
+  }
+});
+
+test('Next policy receives scoped DI and runtime context, then delegates to the core provider/loader lifecycle', async () => {
+  const value = policyFixture();
+  const { app, session, context } = await policySession(value);
+  try {
+    await session.runtime.load(context);
+    session.runtime.commit();
+    assert.deepEqual(value.events, ['match.page', 'activate.page', 'initialize', 'loader', 'prepare']);
+    for (const policyContext of value.contexts) {
+      assert.equal(policyContext.app, context.app);
+      assert.equal(policyContext.session, context.session);
+      assert.deepEqual(policyContext.params, context.params);
+      assert.deepEqual(policyContext.props, context.props);
+    }
+  } finally {
+    await app.dispose();
+  }
+});
+
+test('Next checks the persistent layout before each child and preserves phase ordering and scoped params', async () => {
+  const value = policyFixture();
+  const app = await startApplication(() => new Application());
+  const parent = createModuleRuntime(app, async () => ({ PrivateLayout: value.PrivateLayout }), 'layout', {
+    kind: 'layout',
+  });
+  const scope = getApplicationRuntime(app).scope;
+  try {
+    await parent.runtime.load(
+      scope.createContext(parent.abort.signal, { params: { section: 'shop' }, props: { searchParams: {} } }),
+    );
+    parent.runtime.commit();
+    value.events.length = 0;
+    value.contexts.length = 0;
+    const child = createModuleRuntime(app, async () => ({ PageModule: value.PageModule }), 'child', { parent });
+    await child.runtime.load(
+      scope.createContext(child.abort.signal, { params: { id: 'child' }, props: { searchParams: {} } }),
+    );
+    child.runtime.commit();
+    assert.deepEqual(value.events.slice(0, 4), ['match.layout', 'match.page', 'activate.layout', 'activate.page']);
+    assert.deepEqual(value.contexts[0]!.params, { section: 'shop' });
+    assert.deepEqual(value.contexts[1]!.params, { id: 'child' });
+    value.state.fail = 'match.layout';
+    value.events.length = 0;
+    const next = createModuleRuntime(app, async () => ({ PageModule: value.PageModule }), 'next', { parent });
+    await assert.rejects(
+      next.runtime.load(scope.createContext(next.abort.signal, { params: {}, props: {} })),
+      (error: unknown) => error instanceof NextPolicyRejection && error.redirectTo === '/sign-in',
+    );
+    assert.deepEqual(value.events, ['match.layout']);
+    const before = value.state.actions;
+    await assert.rejects(
+      child.runtime.action(
+        value.PageController,
+        {},
+        scope.createContext(child.abort.signal, { params: {}, props: {} }),
+      ),
+      NextPolicyRejection,
+    );
+    assert.equal(value.state.actions, before);
+  } finally {
+    await app.dispose();
+  }
+});
+
+test('Next action rechecks canMatch and canAction without rerunning activation or loaders', async () => {
+  const value = policyFixture();
+  const { app, session, context, rejections } = await policySession(value);
+  try {
+    await session.runtime.load(context);
+    session.runtime.commit();
+    value.events.length = 0;
+    value.state.fail = 'action.page';
+    await assert.rejects(session.runtime.action(value.PageController, {}, context), NextPolicyRejection);
+    assert.deepEqual(value.events, ['match.page', 'action.page']);
+    assert.equal(value.state.actions, 0);
+    assert.equal(rejections.length, 0);
+    assert.equal(value.state.loads, 1);
+    value.state.fail = '';
+    value.events.length = 0;
+    assert.equal(await session.runtime.action(value.PageController, {}, context), 1);
+    assert.deepEqual(value.events, ['match.page', 'action.page', 'action']);
+  } finally {
+    await app.dispose();
+  }
+});
+
+test('Next revalidation is denied before rerunning loaders after access changes', async () => {
+  const value = policyFixture();
+  const { app, session, context } = await policySession(value);
+  try {
+    await session.runtime.load(context);
+    session.runtime.commit();
+    value.state.fail = 'match.page';
+    value.events.length = 0;
+    await assert.rejects(session.runtime.revalidate(), NextPolicyRejection);
+    await assert.rejects(
+      session.runtime.getActiveModule().scope.get(RevalidateServiceInterface).revalidate(),
+      NextPolicyRejection,
+    );
+    assert.deepEqual(value.events, ['match.page', 'match.page']);
+    assert.equal(value.state.loads, 1);
+  } finally {
+    await app.dispose();
+  }
+});
+
+test('Next browser hydration rechecks policy instead of trusting the server snapshot', async () => {
+  const value = policyFixture('/sign-in');
+  const server = await policySession(value);
+  await server.session.runtime.load(server.context);
+  server.session.runtime.commit();
+  const snapshot = captureModuleSnapshot(server.session.runtime, {
+    id: 'browser',
+    params: {},
+    props: { searchParams: {} },
+  });
+  await server.app.dispose();
+  value.state.fail = 'match.page';
+  value.events.length = 0;
+  const app = await startApplication(() => new Application());
+  const client = new ClientModule({ PageModule: value.PageModule }, snapshot);
+  const lease = client.acquire(app);
+  try {
+    await assert.rejects(lease.ready, NextPolicyRejection);
+    assert.equal(client.isReady, false);
+    assert.ok(client.failure instanceof NextPolicyRejection);
+    assert.deepEqual(value.events, ['match.page']);
+  } finally {
+    lease.release();
+    await app.dispose();
+  }
+});
+
+test('Next policy exceptions remain errors and do not use the forbidden redirect', async () => {
+  const value = policyFixture('/sign-in');
+  value.state.error = new Error('identity unavailable');
+  const { app, session, context, rejections } = await policySession(value);
+  try {
+    await assert.rejects(session.runtime.load(context));
+    assert.equal(rejections.length, 0);
+    assert.equal(value.state.loads, 0);
+  } finally {
+    await app.dispose();
+  }
+});
+
+test('aborted Next policy does not redirect or start loaders when its pending result arrives', async () => {
+  const value = policyFixture('/sign-in');
+  let complete!: () => void;
+  value.state.wait = new Promise<void>((resolve) => {
+    complete = resolve;
+  });
+  value.state.fail = 'match.page';
+  const { app, session, context, rejections } = await policySession(value);
+  const loading = session.runtime.load(context);
+  await new Promise(setImmediate);
+  session.abort.abort();
+  complete();
+  try {
+    await assert.rejects(loading);
+    assert.equal(rejections.length, 0);
+    assert.equal(value.state.loads, 0);
+  } finally {
+    await app.dispose();
+  }
+});
+
+test('Next render bridge maps rejection to native redirect/notFound outside the core runner', () => {
+  assert.throws(
+    () => renderPolicyRejection(new NextPolicyRejection({ type: 'forbidden' }, '/sign-in')),
+    (error: unknown) =>
+      error instanceof Error &&
+      'digest' in error &&
+      String(error.digest).includes('NEXT_REDIRECT;replace;/sign-in;307;'),
+  );
+  assert.throws(
+    () => renderPolicyRejection(new NextPolicyRejection({ type: 'not-found' })),
+    (error: unknown) => error instanceof Error && 'digest' in error && error.digest === 'NEXT_HTTP_ERROR_FALLBACK;404',
+  );
+  const error = new Error('ordinary failure');
+  assert.throws(
+    () => renderPolicyRejection(error),
+    (actual: unknown) => actual === error,
+  );
+});
+
+test('Next policy redirects reject external destinations', () => {
+  for (const href of ['https://example.com', '//example.com', '/\\example.com']) {
+    assert.throws(() => new NextPolicyRejection({ type: 'forbidden' }, href), /текущего приложения/);
+  }
 });
