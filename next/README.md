@@ -68,6 +68,8 @@ Overlay portals mount after hydration to keep initial server/browser trees equal
 Core owns policy redirects and saved navigation. SSR renders the screen selected
 by core without an HTTP redirect. The snapshot retains the original request URL;
 hydration replays it in core and applies the selected URL through browser history.
+The browser bridge applies its initial commit after the host hydration effects,
+so Next's initial history write cannot overwrite the core-selected address.
 The same core instance restores the saved route after sign-in. URL fragments
 remain browser-owned because HTTP does not send them to the server.
 

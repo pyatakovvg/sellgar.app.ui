@@ -49,6 +49,10 @@ export function RoutingHost({ snapshot }: { readonly snapshot: RoutingSnapshot }
   const ready = React.useCallback(() => prepare(snapshot).then((value) => value.runtime.app), [snapshot]);
   React.useEffect(() => {
     session.leases++;
+    // Next installs its history integration during the same hydration effect flush.
+    queueMicrotask(() => {
+      if (session.leases && session.runtime.bridge instanceof BrowserBridge) session.runtime.bridge.mount();
+    });
     return () => {
       session.leases--;
       queueMicrotask(() => {

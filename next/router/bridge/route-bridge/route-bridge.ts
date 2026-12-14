@@ -66,6 +66,10 @@ export class BrowserBridge implements RouterBridgeInterface {
 
   readonly runtimeRetention = 'release' as const;
   private readonly web = createWebRouterBridge();
+  private mounted = false;
+  private initialCommit:
+    | { readonly navigation: NavigationState; readonly context: RouterBridgeCommitContextInterface }
+    | undefined;
 
   constructor(private readonly initialUrl: string) {}
 
@@ -86,7 +90,20 @@ export class BrowserBridge implements RouterBridgeInterface {
   }
 
   commit(navigation: NavigationState, context: RouterBridgeCommitContextInterface) {
+    if (!this.mounted) {
+      this.initialCommit = { navigation, context };
+      return;
+    }
+
     return this.web.commit(navigation, context);
+  }
+
+  mount(): void {
+    if (this.mounted) return;
+    this.mounted = true;
+    const initial = this.initialCommit;
+    this.initialCommit = undefined;
+    if (initial) this.web.commit(initial.navigation, initial.context);
   }
 
   back() {
@@ -94,6 +111,7 @@ export class BrowserBridge implements RouterBridgeInterface {
   }
 
   dispose() {
+    this.initialCommit = undefined;
     return this.web.dispose();
   }
 }

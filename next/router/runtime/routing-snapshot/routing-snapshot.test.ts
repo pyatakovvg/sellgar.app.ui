@@ -304,12 +304,17 @@ test('SSR renders the policy-selected screen and hydration applies core navigati
   Object.defineProperty(globalThis, 'window', { configurable: true, value: browser });
   let session: Awaited<ReturnType<typeof startRoutingApplication>> | undefined;
   try {
+    const bridge = new BrowserBridge(snapshot.bootUrl);
     session = await startRoutingApplication(
       factory('browser'),
       { snapshot: snapshot.states },
-      new BrowserBridge(snapshot.bootUrl),
+      bridge,
       snapshot,
     );
+    assert.equal(browser.location.pathname + browser.location.search, originalUrl);
+    // The Next hydration shell writes its original canonical URL before the adapter mounts.
+    browser.history.replaceState(null, '', originalUrl);
+    bridge.mount();
     assert.equal(browser.location.pathname + browser.location.search, '/sign-in');
     assert.equal(session.app.getDependency(Probe).protected, 0);
     const returned = Promise.withResolvers<void>();
