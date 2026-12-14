@@ -21,7 +21,7 @@ import type { RouteRuntimeContextInterface } from '../../../../core/router/runti
 import { Route } from '../../../../core/router/declaration/route';
 import { Router } from '../../../../core/router/declaration/router';
 import { segments, param } from '../../../../core/router/declaration/address';
-import { ServerBridge } from '../../bridge/route-bridge';
+import { BrowserBridge, ServerBridge } from '../../bridge/route-bridge';
 import { startRoutingApplication } from '../../../application/runtime/routing-application';
 import { captureRoutingSnapshot } from './routing-snapshot';
 
@@ -101,7 +101,7 @@ class ItemBindings {
 @UseBindings(ItemBindings)
 @Module({ view: () => React.createElement('p', null, 'ready route') })
 class ItemModule {}
-@Module({ view: () => null })
+@Module({ view: () => React.createElement('p', null, 'sign-in route') })
 class LoginModule {}
 
 @Policy()
@@ -271,6 +271,65 @@ test('a policy runs without any Layout and restores the saved target after a ses
     assert.deepEqual(session.app.routingSnapshot.navigation?.root.query, { source: 'mail' });
   } finally {
     await session.dispose();
+  }
+});
+
+test('SSR renders the policy-selected screen and hydration applies core navigation without a document redirect', async () => {
+  const originalUrl = '/private/buyer?source=mail';
+  const server = await startRoutingApplication(factory('server'), {}, new ServerBridge(originalUrl));
+  let snapshot: ReturnType<typeof captureRoutingSnapshot>;
+  try {
+    const View = server.app.createView();
+    assert.match(renderToString(React.createElement(View)), /sign-in route/);
+    assert.equal(server.app.getDependency(Probe).protected, 0);
+    snapshot = captureRoutingSnapshot(server.app, originalUrl);
+  } finally {
+    await server.dispose();
+  }
+
+  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const browser = Object.assign(new EventTarget(), {
+    location: new URL(originalUrl, 'https://storefront.test'),
+    history: {
+      state: null as unknown,
+      replaceState(state: unknown, _title: string, url?: string | URL | null) {
+        this.state = state;
+        if (url != null) browser.location = new URL(url, browser.location);
+      },
+      pushState(state: unknown, title: string, url?: string | URL | null) {
+        this.replaceState(state, title, url);
+      },
+    },
+  });
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: browser });
+  let session: Awaited<ReturnType<typeof startRoutingApplication>> | undefined;
+  try {
+    session = await startRoutingApplication(
+      factory('browser'),
+      { snapshot: snapshot.states },
+      new BrowserBridge(snapshot.bootUrl),
+      snapshot,
+    );
+    assert.equal(browser.location.pathname + browser.location.search, '/sign-in');
+    assert.equal(session.app.getDependency(Probe).protected, 0);
+    const returned = Promise.withResolvers<void>();
+    const unsubscribe = session.app.subscribeRouting(() => {
+      if (browser.location.pathname + browser.location.search === originalUrl) returned.resolve();
+    });
+    const timer = setTimeout(() => returned.reject(new Error('Core did not restore the saved URL')), 3000);
+    try {
+      session.app.getDependency(SessionRuntimeStateInterface).setAuthenticated();
+      await returned.promise;
+      assert.equal(session.app.getDependency(Probe).protected, 1);
+      assert.deepEqual(session.app.routingSnapshot.navigation?.root.query, { source: 'mail' });
+    } finally {
+      clearTimeout(timer);
+      unsubscribe();
+    }
+  } finally {
+    await session?.dispose();
+    if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow);
+    else Reflect.deleteProperty(globalThis, 'window');
   }
 });
 

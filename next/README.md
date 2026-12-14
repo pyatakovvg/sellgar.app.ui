@@ -65,9 +65,11 @@ the real controllers. Missing state or mismatched controllers fail preparation.
 The copied RouterHost/ModuleHost own fallback, exceptions and nested routers.
 Overlay portals mount after hydration to keep initial server/browser trees equal.
 
-Core owns saved navigation. `__return` only transports the attempted same-origin
-address across an HTTP redirect, and policy checks repeat on the new request.
-URL fragments remain browser-owned because HTTP does not send them to the server.
+Core owns policy redirects and saved navigation. SSR renders the screen selected
+by core without an HTTP redirect. The snapshot retains the original request URL;
+hydration replays it in core and applies the selected URL through browser history.
+The same core instance restores the saved route after sign-in. URL fragments
+remain browser-owned because HTTP does not send them to the server.
 
 ## Consolidation contract
 

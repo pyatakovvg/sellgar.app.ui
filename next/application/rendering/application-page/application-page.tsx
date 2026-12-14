@@ -7,7 +7,7 @@ import { createApplication } from 'sellgar-next-routed-application';
 import { after } from 'next/server';
 import { randomUUID } from 'node:crypto';
 import { openRenderingScope, closeRenderingScope } from '../../runtime/ssr-lifecycle';
-import { redirect, notFound } from 'next/navigation';
+import { notFound } from 'next/navigation';
 import { composeMetadata } from '../../../../core/metadata/composition/metadata-composition';
 import { MetadataServiceInterface } from '../../../../core/metadata/service/metadata-service';
 import { RouterMetadata } from '../../../../core/metadata/runtime/router-metadata';
@@ -23,14 +23,7 @@ const prepare = cache(async () => {
   if (!requestUrl)
     throw new Error('createApplicationPage requires the trusted request URL header from the host proxy.');
   const request = new URL(requestUrl, 'http://next.local');
-  const resume = request.searchParams.get('__return');
-  request.searchParams.delete('__return');
-  let bootUrl = request.pathname + request.search;
-  if (resume?.startsWith('/')) {
-    const parsed = new URL(resume, request);
-    if (parsed.origin === request.origin && parsed.pathname !== request.pathname)
-      bootUrl = parsed.pathname + parsed.search;
-  }
+  const bootUrl = request.pathname + request.search;
   const bridge = new ServerBridge(bootUrl);
   const session = await startRoutingApplication(
     createApplication,
@@ -40,12 +33,6 @@ const prepare = cache(async () => {
   after(session.dispose);
   const { app } = session;
   const snapshot = captureRoutingSnapshot(app, bootUrl);
-  if (bridge.url !== request.pathname + request.search) {
-    const target = new URL(bridge.url, request);
-    // Transport only. A new core instance repeats the policy check using the trusted session.
-    if (app.routingSnapshot.navigation?.root && bridge.url !== bootUrl) target.searchParams.set('__return', bootUrl);
-    redirect(target.pathname + target.search);
-  }
   if (app.routingSnapshot.decision !== null || snapshot.modules.length === 0) notFound();
   const metadata = composeMetadata(
     new RouterMetadata(app.routingRuntime, app.getDependency(MetadataServiceInterface)).getSnapshot(),

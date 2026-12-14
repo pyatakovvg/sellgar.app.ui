@@ -58,39 +58,35 @@ export class ServerBridge implements RouterBridgeInterface {
   dispose(): void {}
 }
 
-/** Reconstruct the denied navigation in core; the URL is transport, not a second saved-location engine. */
+/** Replay the SSR entry in core and apply its navigation through browser history. */
 export class BrowserBridge implements RouterBridgeInterface {
   createHref(navigation: NavigationState): string {
     return this.web.createHref(navigation);
   }
+
   readonly runtimeRetention = 'release' as const;
   private readonly web = createWebRouterBridge();
-  private initializing = true;
 
   constructor(private readonly initialUrl: string) {}
 
   async initialize(context: RouterBridgeInitializeContextInterface) {
     let firstRestore = true;
 
-    try {
-      await this.web.initialize({
-        ...context,
-        restore: (location, options) => {
-          const initial = firstRestore;
-          firstRestore = false;
-          return context.restore(
-            initial ? { ...locationFromUrl(this.initialUrl), nested: location.nested } : location,
-            options,
-          );
-        },
-      });
-    } finally {
-      this.initializing = false;
-    }
+    await this.web.initialize({
+      ...context,
+      restore: (location, options) => {
+        const initial = firstRestore;
+        firstRestore = false;
+        return context.restore(
+          initial ? { ...locationFromUrl(this.initialUrl), nested: location.nested } : location,
+          options,
+        );
+      },
+    });
   }
+
   commit(navigation: NavigationState, context: RouterBridgeCommitContextInterface) {
-    // The server already chose this document URL. Preserve its resume transport until login completes.
-    return this.web.commit(navigation, this.initializing ? { ...context, locationAction: 'preserve' } : context);
+    return this.web.commit(navigation, context);
   }
 
   back() {
