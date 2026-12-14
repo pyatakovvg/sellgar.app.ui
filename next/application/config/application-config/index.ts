@@ -1,5 +1,1 @@
-export {
-  ApplicationConfig,
-  type ApplicationConfiguratorInterface,
-  type ApplicationComponents,
-} from './application-config';
+export { ApplicationConfig } from './application-config.ts';

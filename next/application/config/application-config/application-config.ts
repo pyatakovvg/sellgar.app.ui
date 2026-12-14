@@ -1,59 +1,60 @@
 import { ApplicationConfig as CoreApplicationConfig } from '../../../../core/application/config/application-config';
-import type { ApplicationConfiguratorInterface as CoreApplicationConfigurator } from '../../../../core/application/config/application-configurator';
+import type { LayoutConstructor } from '../../../layout/declaration/layout';
+import type {
+  ApplicationComponents,
+  ApplicationRouting,
+  ResolvedApplicationRouting,
+} from '../application-configurator';
+import { ApplicationConfiguratorInterface } from '../application-configurator';
 import type { ApplicationStateToken } from '../../state/application-state';
-import type React from 'react';
 
-import { Route } from '../../../../core/router/declaration/route';
-import { Router } from '../../../../core/router/declaration/router';
-
-export interface ApplicationComponents {
-  readonly fallback?: React.ReactNode;
-}
-
-export type ApplicationConfiguratorInterface = Pick<
-  CoreApplicationConfigurator,
-  'features' | 'providers' | 'initializers' | 'metrics' | 'metadata'
-> & {
-  states(states: readonly ApplicationStateToken<any>[]): void;
-  components(components: ApplicationComponents): void;
-};
-
-export class ApplicationConfig extends CoreApplicationConfig {
+export class ApplicationConfig extends CoreApplicationConfig implements ApplicationConfiguratorInterface {
   private stateTokens: readonly ApplicationStateToken<any>[] = [];
+
+  get statesValue() {
+    return this.stateTokens;
+  }
+
+  states(states: readonly ApplicationStateToken<any>[]): void {
+    if (new Set(states.map((state) => state.key)).size !== states.length)
+      throw new Error('Application state keys must be unique.');
+    this.stateTokens = Object.freeze([...states]);
+  }
   private applicationComponents: ApplicationComponents = {};
+  private applicationLayouts: readonly LayoutConstructor[] = [];
+  private applicationRouting: ApplicationRouting | null = null;
 
   get componentsValue(): ApplicationComponents {
     return this.applicationComponents;
+  }
+
+  get layoutsValue(): readonly LayoutConstructor[] {
+    return this.applicationLayouts;
+  }
+
+  get routingValue(): ResolvedApplicationRouting | null {
+    if (this.applicationRouting === null) {
+      return null;
+    }
+
+    return Object.freeze({
+      exception: this.applicationRouting.exception ?? this.applicationComponents.exception,
+      fallback: this.applicationRouting.fallback ?? this.applicationComponents.fallback,
+      forbidden: this.applicationRouting.forbidden ?? this.applicationComponents.forbidden,
+      notFound: this.applicationRouting.notFound ?? this.applicationComponents.notFound,
+      shell: this.applicationRouting.shell,
+    });
   }
 
   components(components: ApplicationComponents): void {
     this.applicationComponents = Object.freeze({ ...components });
   }
 
-  get statesValue(): readonly ApplicationStateToken<any>[] {
-    return this.stateTokens;
+  layouts(layouts: readonly LayoutConstructor[]): void {
+    this.applicationLayouts = Object.freeze([...layouts]);
   }
 
-  states(states: readonly ApplicationStateToken<any>[]): void {
-    const keys = states.map((token) => token.key);
-    if (new Set(keys).size !== keys.length) throw new Error('Application state keys must be unique.');
-    this.stateTokens = Object.freeze([...states]);
-  }
-
-  constructor() {
-    super();
-    // Core requires a nonempty declaration. This route is never activated;
-    // Next owns the route tree and does not synchronize it with this router.
-    this.router(
-      new Router({
-        routes: [
-          new Route({
-            load: async () => {
-              throw new Error('Контекст приложения Next не активирует маршруты фреймворка.');
-            },
-          }),
-        ],
-      }),
-    );
+  routing(routing: ApplicationRouting): void {
+    this.applicationRouting = Object.freeze({ ...routing });
   }
 }

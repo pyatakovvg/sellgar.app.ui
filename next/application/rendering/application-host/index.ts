@@ -1,1 +1,3 @@
-export { ApplicationHost } from './application-host';
+'use client';
+
+export { ApplicationHost, createApplicationView, type ApplicationViewSource } from './application-host.tsx';

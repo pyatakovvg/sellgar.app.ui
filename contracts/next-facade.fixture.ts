@@ -1,27 +1,36 @@
+import type { Metadata } from 'next';
+
 import type * as Next from '../next';
+import type * as ReactAdapter from '../react';
 
 type Assert<TValue extends true> = TValue;
-type HasNoRuntimeAccess<TValue> =
-  Extract<keyof TValue, 'contextScope' | 'contextFeatures' | 'retainModule'> extends never ? true : false;
 
-export type ApplicationBoundary = Assert<HasNoRuntimeAccess<Next.Application>>;
-export type ClientApplicationBoundary = Assert<HasNoRuntimeAccess<NonNullable<ReturnType<typeof Next.useApplication>>>>;
-export type ServerApplicationBoundary = Assert<HasNoRuntimeAccess<Awaited<ReturnType<typeof Next.getApplication>>>>;
-export type NextFacadeBoundary = Assert<'getApplicationRuntime' extends keyof typeof Next ? false : true>;
-
+export type CompleteReactFacade = Assert<
+  Exclude<keyof typeof ReactAdapter, keyof typeof Next> extends never ? true : false
+>;
+export type NoLegacyFacade = Assert<
+  Extract<
+    keyof typeof Next,
+    | 'withRoute'
+    | 'withModule'
+    | 'withLayout'
+    | 'getApplication'
+    | 'NextNavigateServiceInterface'
+    | 'PolicyBoundary'
+    | 'Link'
+  > extends never
+    ? true
+    : false
+>;
 export type NextApplicationProviders = Assert<
   'providers' extends keyof Next.ApplicationConfiguratorInterface ? true : false
 >;
-
-export type NextApplicationComponents = Assert<
-  'components' extends keyof Next.ApplicationConfiguratorInterface ? true : false
+export type NextApplicationStates = Assert<'states' extends keyof Next.ApplicationConfiguratorInterface ? true : false>;
+export type NextApplicationPage = Assert<'createApplicationPage' extends keyof typeof Next ? true : false>;
+export type NextApplicationPageResult = Assert<
+  Exclude<'Page' | 'generateMetadata', keyof ReturnType<typeof Next.createApplicationPage>> extends never ? true : false
 >;
-export type NextNavigation = Assert<'NextNavigateServiceInterface' extends keyof typeof Next ? true : false>;
-
-export type NextWidgetDeclaration = Assert<'Widget' extends keyof typeof Next ? true : false>;
-
-export type NextNotificationFeature = Assert<'NotificationFeature' extends keyof typeof Next ? true : false>;
-export type NextNotificationPresentation = Assert<'NotificationPresentation' extends keyof typeof Next ? true : false>;
-
-export type NextUserRequestFeature = Assert<'UserRequestFeature' extends keyof typeof Next ? true : false>;
-export type NextUserRequestPresentation = Assert<'UserRequestPresentation' extends keyof typeof Next ? true : false>;
+export type NextApplicationMetadata = Assert<
+  ReturnType<ReturnType<typeof Next.createApplicationPage>['generateMetadata']> extends Promise<Metadata> ? true : false
+>;
+export type NextPlugin = Assert<'withRouting' extends keyof typeof Next ? true : false>;

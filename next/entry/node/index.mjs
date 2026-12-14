@@ -1,1 +1,1 @@
-export { withApp } from '../../plugin/config/next-plugin/index.mjs';
+export { withRouting } from '../../plugin/config/with-routing/with-routing.mjs';

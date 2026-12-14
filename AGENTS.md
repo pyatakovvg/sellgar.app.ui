@@ -38,6 +38,9 @@
   в core source и core `.d.ts`.
 - Entry points не импортируют private implementation друг друга через package
   boundary; общий код принадлежит core или явному shared owner.
+- Единственный Next runtime — `@sellgar/app/next`; структура и SSR-контракт —
+  [next/README.md](next/README.md). Прежние файловые декларации, layout policy и
+  параллельные browser/routing entrypoints удалены.
 - Next-фабрики подключают Notification/UserRequest через `@sellgar/app/next`.
   Их декларации доступны серверной подготовке, presentation layers имеют
   `use client`. Не подключать общий React-entrypoint в серверную фабрику Next.

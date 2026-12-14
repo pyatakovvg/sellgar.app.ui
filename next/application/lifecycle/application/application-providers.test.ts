@@ -5,7 +5,7 @@ import { Inject } from '../../../../core/di/injection/decorators';
 import { Provider, type ProviderRuntimeContextInterface } from '../../../../core/runtime/provider/provider';
 import { WidgetPreloaderInterface } from '../../../../core/widget/service/widget-preloader';
 import { WidgetRuntimeRegistry } from '../../../../core/widget/runtime/widget-runtime-registry';
-import { Widget, WidgetDefinition } from '../../../../react/widget/declaration/widget';
+import { Widget, WidgetDefinition } from '../../../widget/declaration/widget';
 import { NotificationServiceInterface } from '../../../../core/features/notification/contract/notification-service';
 import { NotificationRuntimeInterface } from '../../../../core/features/notification/runtime/notification-runtime';
 import { UserRequestServiceInterface } from '../../../../core/features/user-request/contract/user-request-service';
@@ -16,8 +16,25 @@ import {
   UserRequestFeature,
   UserRequestPresentation,
 } from '../../../entry/client';
-import type { ApplicationConfiguratorInterface } from '../../config/application-config';
-import { Application, getApplicationRuntime, startApplication } from './application';
+import type { ApplicationConfiguratorInterface } from '../../config/application-configurator';
+import { Application } from './application';
+import { Router } from '../../../router/declaration/router';
+import { Route } from '../../../router/declaration/route';
+import { Module } from '../../../module/declaration/module';
+import { ApplicationConfig } from '../../config/application-config';
+import { ServerBridge } from '../../../router/bridge/route-bridge';
+import {
+  startRoutingApplication,
+  type ApplicationFactory,
+  type ApplicationFactoryContext,
+} from '../../runtime/routing-application';
+
+@Module({ view: () => null })
+class TestModule {}
+
+async function startApplication(factory: ApplicationFactory, context: ApplicationFactoryContext = {}) {
+  return (await startRoutingApplication(factory, context, new ServerBridge('/'))).app;
+}
 
 function deferred() {
   let resolve!: () => void;
@@ -35,12 +52,12 @@ test('Next registers notification bindings and retains the configured feature to
   });
   class TestApplication extends Application {
     protected configure(config: ApplicationConfiguratorInterface): void {
+      config.router(new Router({ routes: [new Route({ load: async () => ({ TestModule }) })] }));
       config.features([feature]);
     }
   }
-  const app = await startApplication(() => new TestApplication());
+  const app = await startApplication(() => new TestApplication({ routerBridge: new ServerBridge('/') }));
   try {
-    assert.deepEqual(getApplicationRuntime(app).getFeatureTokens(), [feature]);
     const handle = app
       .getDependency(NotificationServiceInterface)
       .show({ status: 'destructive', description: 'Failure' });
@@ -62,12 +79,12 @@ test('Next registers user request bindings and resolves confirmation through the
   });
   class TestApplication extends Application {
     protected configure(config: ApplicationConfiguratorInterface): void {
+      config.router(new Router({ routes: [new Route({ load: async () => ({ TestModule }) })] }));
       config.features([feature]);
     }
   }
-  const app = await startApplication(() => new TestApplication());
+  const app = await startApplication(() => new TestApplication({ routerBridge: new ServerBridge('/') }));
   try {
-    assert.deepEqual(getApplicationRuntime(app).getFeatureTokens(), [feature]);
     const service = app.getDependency(UserRequestServiceInterface);
     const runtime = app.getDependency(UserRequestRuntimeInterface);
     const confirmed = service.confirm({ title: 'Cancel order' });
@@ -86,23 +103,13 @@ test('Next registers user request bindings and resolves confirmation through the
   }
 });
 
-test('Next application retains configured components without exposing runtime access on its public facade', async () => {
+test('Next configuration retains an immutable copy of configured components', () => {
   const components = { fallback: 'Preparing page' };
-  class TestApplication extends Application {
-    protected configure(config: ApplicationConfiguratorInterface): void {
-      config.components(components);
-    }
-  }
-  const app = await startApplication(() => new TestApplication());
-  try {
-    const configured = getApplicationRuntime(app).getComponents();
-    components.fallback = 'Changed outside configuration';
-    assert.equal(configured.fallback, 'Preparing page');
-    assert.equal(Object.isFrozen(configured), true);
-    assert.equal('getComponents' in app, false);
-  } finally {
-    await app.dispose();
-  }
+  const config = new ApplicationConfig();
+  config.components(components);
+  components.fallback = 'Changed outside configuration';
+  assert.equal(config.componentsValue.fallback, 'Preparing page');
+  assert.equal(Object.isFrozen(config.componentsValue), true);
 });
 
 test('Next startup waits for application-provider preload and retains one widget independently of modules', async () => {
@@ -133,10 +140,15 @@ test('Next startup waits for application-provider preload and retains one widget
   }
   class TestApplication extends Application {
     protected configure(config: ApplicationConfiguratorInterface): void {
+      config.router(new Router({ routes: [new Route({ load: async () => ({ TestModule }) })] }));
       config.providers([StartupProvider]);
     }
+
+    get widgetScope() {
+      return this.getApplicationScope();
+    }
   }
-  const app = new TestApplication();
+  const app = new TestApplication({ routerBridge: new ServerBridge('/') });
   let ready = false;
   const starting = startApplication(() => app).then((value) => {
     ready = true;
@@ -147,7 +159,7 @@ test('Next startup waits for application-provider preload and retains one widget
   assert.equal(ready, false);
   loading.resolve();
   await starting;
-  const scope = getApplicationRuntime(app).scope;
+  const scope = app.widgetScope;
   const registry = scope.get(WidgetRuntimeRegistry);
   const runtime = registry.get({ ownerScope: scope, token: GlobalWidget });
   assert.equal(runtime?.getSnapshot().phase, 'ready');
@@ -184,10 +196,11 @@ test('Next failed startup releases an application provider before disposing the 
   }
   class TestApplication extends Application {
     protected configure(config: ApplicationConfiguratorInterface): void {
+      config.router(new Router({ routes: [new Route({ load: async () => ({ TestModule }) })] }));
       config.providers([StartupProvider]);
     }
   }
-  const app = new TestApplication();
+  const app = new TestApplication({ routerBridge: new ServerBridge('/') });
   await assert.rejects(
     startApplication(() => app),
     /preload failed/,

@@ -1,3 +1,2 @@
-export { Module } from './module.decorator';
-export type { ModuleMetadata } from './module.decorator';
-export type { ModuleConstructor } from '../../../../react/module/declaration/module';
+export { getModuleMetadata, isModuleConstructor, Module } from './module.decorator.ts';
+export type { ModuleConstructor, ModuleMetadata } from './module.decorator.ts';

@@ -1,1 +1,3 @@
-export { ModuleHost } from './module-host';
+'use client';
+
+export { ModuleHost } from './module-host.tsx';

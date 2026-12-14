@@ -333,35 +333,17 @@ Host переиспользует виджет при совпадении owner
 
 ### Загрузка страниц
 
-Навигация принадлежит App Router. Серверный `withModule()` ожидает подготовку
-модуля и возвращает готовый snapshot без дополнительной Suspense-границы.
-Не добавляйте `app/loading.tsx` для общего индикатора: он включает потоковую
-выдачу layout с fallback и на первом запросе. Первое открытие должно отдавать
-HTML страницы с подготовленными данными, пригодный для чтения без JavaScript.
+Next содержит одну catch-all страницу с `createApplicationPage()` из `@sellgar/app/next`.
+Дерево Router/Route, policy, layouts и токены принадлежат приложению.
+`withRouting()` подключает фабрику; сервер готовит изолированный core runtime,
+выполняет loader и передаёт подготовленное состояние для SSR и гидратации.
 
-Индикатор браузерных переходов задаётся через
-`app.components({ fallback: <PageLoader /> })`. Для ссылок используйте `Link`
-из `@sellgar/app/next`: он сохраняет native props/ref и выполняет переход через
-`next/link`, передавая переход общему driver из публичного `onNavigate`. Отмена через
-`preventDefault()`, открытие новой вкладки, внешние ссылки и скачивания сохраняют
-поведение Next. Next остаётся владельцем URL, prefetch, загрузки и отмены переходов.
-Для команд controller используйте `NextNavigateServiceInterface` из
-`@sellgar/app/next`: `await navigation.to(href, { replace, scroll })`.
-Он автоматически регистрируется в Next Application и принимает URL текущего
-приложения. Прямой `next/link` и вызовы `next/navigation` обходят общий activity;
-адаптер использует только публичный API Next. Подробный контракт и отмена описаны
-в [Next navigation](docs/next-navigation.md).
-
-Next Application владеет NavigationActivity; ApplicationHost подключает browser
-driver и подписку на `popstate` для Back/Forward. Link и команды используют один
-activity. Ожидание завершается после перехода Next и активации целевого ModuleHost.
-Общий layout остаётся видимым; содержимое текущего модуля временно скрывается
-без размонтирования, затем заменяется готовой страницей. Это также работает,
-если ссылка находится в закрывающемся popover и размонтируется сразу после клика.
-Сервер и гидратация всегда начинают без pending navigation; HTTP-заголовки и
-таймеры для различения SSR и перехода не используются. Ошибки остаются в штатных
-error boundaries Next. React declaration `Module.exception` / `Module.fallback`
-не являются контрактом отображения ошибок Next; эта доработка его не изменяет.
+В браузере работает независимая копия React-renderer внутри `next/`:
+NavLink и core NavigateService выполняют переходы, RouterHost/ModuleHost
+управляют fallback, исключениями и вложенными роутерами. Общий fallback
+задаётся через `app.components({ fallback: <PageLoader /> })`.
+Исходные `core`, `react` и `shared` не меняются. Старый файловый runtime Next
+удалён. Подключение и границы описаны в [Next renderer](next/README.md).
 
 ### Сериализация состояния
 
@@ -371,8 +353,8 @@ Next `app.states([StateAdapter])` регистрирует request-scoped ада
 `hydrate`. Сериализация должна возвращать только разрешённые публичные данные;
 request headers, cookie, credentials и экземпляры сервисов в неё не включаются.
 
-Серверный ApplicationHost ожидает ready, получает сериализованные состояния и
-передаёт их клиентскому host вместе с SSR-деревом. Browser runtime восстанавливает
+Серверный createApplicationPage ожидает ready, получает сериализованные состояния и loader
+results и передаёт их RoutingHost для согласованного SSR-дерева и гидратации. Browser runtime восстанавливает
 все зарегистрированные состояния до initializers и providers. Провайдер может
 использовать восстановленные данные без повторной загрузки. Отсутствующий или
 невалидный снимок отклоняет startup; скрытой подмены пустым состоянием нет.
