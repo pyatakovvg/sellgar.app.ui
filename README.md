@@ -430,6 +430,14 @@ runtime operations без передачи исходной ошибки кон�
 navigation и повторяет её через session boundary с полной проверкой политик.
 Защищённая ветка не коммитится, а исходная navigation сохраняется для возврата
 после входа, если это предусмотрено policy redirect.
+Обычный переход также может сохранить исходную committed navigation:
+`navigate.to(SignInRoute, { saveCurrentLocation: true })`. Опция terminal navigation
+доступна для `to()`, `resetTo()` и `root()`, в том числе через declarative request.
+Она сохраняет полный маршрут с params, query и state в том же application-owned
+слоте, которым пользуется policy redirect. `Router.redirectToSaved()` однократно
+забирает этот маршрут; без сохранённого адреса действует обычный root fallback.
+Опция не добавляет данные возврата в URL или browser history state.
+
 При запуске на `/` единственная явно заданная index-ветка проходит обычный
 policy pipeline: её `onFail` redirect выполняется. Это сохраняет переход на
 вход после начального `401` профиля. Если один корневой адрес объявлен у

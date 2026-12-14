@@ -291,6 +291,10 @@ export abstract class Application<
         },
         current: () => this.navigationSnapshot.navigation,
         execute: async (navigation, options) => {
+          if (options?.saveCurrentLocation) {
+            this.savedNavigationState = this.navigationSnapshot.navigation;
+          }
+
           await this.executeNavigation(navigation, {
             source: 'internal',
             blockersConfirmed: false,

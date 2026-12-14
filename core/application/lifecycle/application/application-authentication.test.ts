@@ -519,6 +519,60 @@ describe('Application authentication lifecycle', () => {
     await app.dispose();
   });
 
+  it.each(['retain', 'release'] as const)(
+    'restores a public origin saved by navigation after sign-in with %s retention',
+    async (retention) => {
+      const bridge = new RootTestRouterBridge(retention);
+      const app = new TestApplication(
+        bridge,
+        new Router({
+          routes: [
+            new Route({ token: SessionAgnosticRoute, load: async () => ({}) }),
+            new Route({
+              token: DeepRoute,
+              address: segments('offers', param('id')),
+              load: async () => ({}),
+            }),
+            new Route({
+              token: SignInRoute,
+              address: segments('sign-in'),
+              canMatch: [RequireAnonymousSessionPolicy.configure().onFail(Router.redirectToSaved({ replace: true }))],
+              load: async () => ({}),
+            }),
+          ],
+        }),
+      );
+
+      app.compose();
+      try {
+        await app.initialize();
+        await app.navigate.to(DeepRoute, {
+          params: { id: 'product-42' },
+          query: { source: 'catalog', page: 2 },
+          state: { selection: 'blue' },
+        });
+        const origin = app.navigation.navigation!;
+
+        await app.navigate.to(SignInRoute, { saveCurrentLocation: true });
+        expect(matchesNavigationRoute(app.navigation.navigation, SignInRoute)).toBe(true);
+        await app.action('authenticate');
+
+        expect(matchesNavigationRoute(app.navigation.navigation, DeepRoute, { params: { id: 'product-42' } })).toBe(
+          true,
+        );
+        expect(app.navigation.navigation?.root).toEqual(origin.root);
+        expect(app.navigation.navigation?.state).toEqual(origin.state);
+        expect(app.navigation.navigation?.replace).toBe(true);
+
+        // The saved origin is consumed; a later direct sign-in uses the normal root fallback.
+        await app.navigate.to(SignInRoute);
+        expect(matchesNavigationRoute(app.navigation.navigation, SessionAgnosticRoute)).toBe(true);
+      } finally {
+        await app.dispose();
+      }
+    },
+  );
+
   it('redirects direct sign-in to the protected root after authentication without a saved location', async () => {
     const bridge = new DirectSignInTestRouterBridge();
     const app = new TestApplication(

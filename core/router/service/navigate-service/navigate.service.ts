@@ -25,7 +25,11 @@ import {
 
 export type NavigationExecutor = (
   navigation: NavigationState,
-  options?: { readonly resetHistory: boolean; readonly trigger?: NavigationTrigger },
+  options?: {
+    readonly resetHistory: boolean;
+    readonly saveCurrentLocation?: boolean;
+    readonly trigger?: NavigationTrigger;
+  },
 ) => void | Promise<void>;
 
 export interface CoreNavigateOptions {
@@ -114,7 +118,11 @@ class CoreNavigate extends NavigateServiceInterface {
       this.initiator,
     );
 
-    await this.options.execute(navigation, { resetHistory: false, trigger: 'root' });
+    await this.options.execute(navigation, {
+      resetHistory: false,
+      ...(options.saveCurrentLocation ? { saveCurrentLocation: true } : {}),
+      trigger: 'root',
+    });
   }
 
   through<TToken extends RouteToken, TParams extends RouteParams<TToken> = RouteParams<TToken>>(
@@ -157,7 +165,11 @@ class CoreNavigate extends NavigateServiceInterface {
   async execute(request: NavigationRequest): Promise<void> {
     const navigation = this.resolve(request);
 
-    await this.options.execute(navigation, { resetHistory: request.history === 'reset', trigger: 'target' });
+    await this.options.execute(navigation, {
+      resetHistory: request.history === 'reset',
+      ...(request.options.saveCurrentLocation ? { saveCurrentLocation: true } : {}),
+      trigger: 'target',
+    });
   }
 
   async query(query: Readonly<Record<string, unknown>>, options: NavigateQueryOptions = {}): Promise<void> {

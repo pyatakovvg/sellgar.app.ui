@@ -1,6 +1,7 @@
 import type { RouteParams, RouteToken } from '../../declaration/route-token';
 
 export interface NavigateTerminalOptions {
+  readonly saveCurrentLocation?: boolean;
   readonly query?: Readonly<Record<string, unknown>>;
   readonly replace?: boolean;
   readonly revalidate?: boolean;

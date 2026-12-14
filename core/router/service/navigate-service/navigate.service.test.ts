@@ -77,6 +77,33 @@ const openActiveOwnerBranch = async (harness: ReturnType<typeof createNavigation
 };
 
 describe('CoreNavigate', () => {
+  it('forwards saving the origin as an execution option for direct and declarative navigation', async () => {
+    const harness = createNavigationHarness();
+    const options = { params: { id: 'one-1' }, saveCurrentLocation: true };
+
+    await harness.navigate.to(OneRoute, options);
+    expect(harness.execute).toHaveBeenLastCalledWith(harness.getCurrent(), {
+      resetHistory: false,
+      saveCurrentLocation: true,
+      trigger: 'target',
+    });
+
+    await harness.navigate.resetTo(OneRoute, options);
+    expect(harness.execute).toHaveBeenLastCalledWith(harness.getCurrent(), {
+      resetHistory: true,
+      saveCurrentLocation: true,
+      trigger: 'target',
+    });
+
+    const request = createNavigationRequest((navigate) => navigate.to(OneRoute, options));
+    await executeNavigateRequest(harness.navigate, request);
+    expect(harness.execute).toHaveBeenLastCalledWith(harness.getCurrent(), {
+      resetHistory: false,
+      saveCurrentLocation: true,
+      trigger: 'target',
+    });
+  });
+
   it('resolves resetTo with the same typed ancestry, params, query and state as to', async () => {
     const harness = createNavigationHarness();
 
