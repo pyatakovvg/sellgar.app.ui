@@ -1,5 +1,7 @@
 import type { ModuleExportResolverInterface } from '../../../module/resolution/module-export-resolver';
 import type { RuntimeScope } from '../../../runtime/scope/base/runtime-scope';
+import { getTransferScope } from '../../../runtime/transfer/transfer-context';
+import { createTransferParamsKey } from '../../../runtime/transfer/transfer-identity';
 import type { RouteDeclaration } from '../../declaration/route';
 import { areNavigationParamsEqual } from '../navigation-state';
 
@@ -64,6 +66,7 @@ export class RouteRuntime<TPresentation = unknown> {
       this.exportResolver,
       this.runtimeId,
       this.callbacks,
+      getTransferScope(this.ownerScope)?.child('route', this.runtimeId, createTransferParamsKey(committedParams)),
     );
 
     this.activations.add({ activation, params: committedParams, references: 0 });

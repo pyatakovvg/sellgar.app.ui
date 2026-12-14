@@ -21,3 +21,5 @@ export type { ApplicationFactory, ApplicationFactoryContext } from '../../applic
 export { createApplicationPage } from '../../application/rendering/application-page';
 export { NEXT_REQUEST_URL_HEADER } from '../../router/contract/request-url';
 export * from '../client';
+
+export { ApplicationRequestInterface } from '../../application/runtime/application-request';

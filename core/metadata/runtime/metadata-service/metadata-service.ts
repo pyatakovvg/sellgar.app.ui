@@ -1,4 +1,5 @@
 import type { MetadataValues } from '../../declaration/metadata';
+import type { TransferScope } from '../../../runtime/transfer/transfer-session';
 import { MetadataServiceInterface } from '../../service/metadata-service';
 
 export class MetadataService extends MetadataServiceInterface {
@@ -6,11 +7,26 @@ export class MetadataService extends MetadataServiceInterface {
   private readonly defaults: MetadataValues;
   private snapshot: MetadataValues;
   private disposed = false;
+  private readonly releaseTransfer?: () => void;
 
-  constructor(defaults: MetadataValues = {}) {
+  constructor(defaults: MetadataValues = {}, transfer?: TransferScope) {
     super();
     this.defaults = Object.freeze({ ...defaults });
     this.snapshot = this.defaults;
+    this.releaseTransfer = transfer?.connect('metadata', {
+      capture: () => this.snapshot,
+      restore: (value) => {
+        if (typeof value !== 'object' || value === null) throw new Error('Invalid transferred metadata.');
+        const metadata = value as MetadataValues;
+        if (
+          (metadata.title !== undefined && typeof metadata.title !== 'string') ||
+          (metadata.description !== undefined && typeof metadata.description !== 'string')
+        ) {
+          throw new Error('Invalid transferred metadata.');
+        }
+        this.snapshot = Object.freeze({ ...metadata });
+      },
+    });
   }
 
   readonly get = Object.freeze({
@@ -41,6 +57,7 @@ export class MetadataService extends MetadataServiceInterface {
 
   dispose(): void {
     this.disposed = true;
+    this.releaseTransfer?.();
     this.listeners.clear();
   }
 

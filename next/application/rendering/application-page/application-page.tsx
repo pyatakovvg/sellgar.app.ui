@@ -48,7 +48,7 @@ const prepare = cache(async () => {
 export function createApplicationPage() {
   async function Page() {
     const { snapshot } = await prepare();
-    return <RoutingHost snapshot={snapshot} />;
+    return <RoutingHost snapshot={JSON.stringify(snapshot)} />;
   }
 
   async function generateMetadata(): Promise<Metadata> {

@@ -2,7 +2,7 @@
 
 `@sellgar/app/next` is the single Next adapter. It contains an independent copy
 of the React renderer and adds request-scoped SSR preparation and hydration.
-The original `core`, `react` and `shared` sources are unchanged.
+Core owns optional state transfer; the adapter enables it only for SSR sessions.
 
 ## Ownership
 
@@ -59,9 +59,14 @@ and all active controller loader results. Request headers/cookies/service object
 must not be serialized. RSC and Client SSR have separate application instances;
 only the prepared snapshot crosses their compiled boundaries.
 
-Hydration builds the same renderer tree. Initial loader results replay once
+The page passes the snapshot as a JSON string. The host parses it once for a
+prepared rendering session, including retries caused by Suspense. Core consumers
+restore their state during normal construction, before application initializers.
+See [core transfer](../core/runtime/transfer/README.md) for identity and payload rules.
+
+Hydration builds the same renderer tree. Initial loader results restore once
 inside core preparation; subsequent actions, navigation and revalidation call
-the real controllers. Missing state or mismatched controllers fail preparation.
+the real controllers. Mismatched controllers fail preparation.
 The copied RouterHost/ModuleHost own fallback, exceptions and nested routers.
 Overlay portals mount after hydration to keep initial server/browser trees equal.
 
@@ -79,7 +84,18 @@ Source: the tested standalone routing adapter and React renderer copy.
 Target: the sole canonical `@sellgar/app/next` facade and domain-based `next/` tree.
 Remove the superseded implementation, prototype, exports and transform tests.
 Retain/adapt provider, state, SSR isolation, cleanup, core navigation, policy and
-fallback behavior tests. Do not change core/react/shared or migrate other repos.
+fallback behavior tests. Core changes are limited to the optional transfer runtime;
+the original React renderer and other repositories remain outside this change.
 
 Verification: `yarn typecheck:next`, `yarn test:next`, storefront typecheck/tests,
 production build, direct URL/filter/navigation/auth-policy browser checks.
+
+
+`ApplicationRequestInterface` предоставляет адаптерам host только контекст транспорта
+текущего экземпляра (server и headers). Next runtime устанавливает его автоматически
+до композиции приложения; bindings остаются обычными регистрациями без factory closures.
+Заголовки и cookie не входят в transfer/snapshot. Browser instance получает пустые headers.
+
+Authentication probes use RequestExecutor with `sessionBound: false`: their expected
+401 reaches the initializer without starting recovery of an existing session.
+Default protected-request recovery remains unchanged, including the unknown phase.

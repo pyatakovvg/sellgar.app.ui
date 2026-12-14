@@ -1,4 +1,5 @@
 import type { RuntimeContextInterface } from '../../../runtime/context/runtime-context';
+import { getTransferScope } from '../../../runtime/transfer/transfer-context';
 import type { RuntimeRetryOperation } from '../../../runtime/operation/runtime-retry';
 import { RequestExecutor } from '../../../application/request/request-executor';
 import { ApplicationReportDispatcherInterface } from '../../../application/reporting/application-report';
@@ -370,16 +371,20 @@ export class RouterRuntime<TPresentation = unknown> {
     this.queryService = ownerScope.has(ApplicationRouteQueryService)
       ? new ScopedRouteQueryService(ownerScope.get(ApplicationRouteQueryService), router, navigate)
       : null;
-    this.routerScope = new RouterScope(ownerScope, (registry) => {
-      if (this.queryService) {
-        registry.bind(RouteQueryServiceInterface).toConstantValue(this.queryService);
-      }
-      if (!navigate) {
-        return;
-      }
+    this.routerScope = new RouterScope(
+      ownerScope,
+      (registry) => {
+        if (this.queryService) {
+          registry.bind(RouteQueryServiceInterface).toConstantValue(this.queryService);
+        }
+        if (!navigate) {
+          return;
+        }
 
-      registry.bind(NavigateServiceInterface).toConstantValue(navigate);
-    });
+        registry.bind(NavigateServiceInterface).toConstantValue(navigate);
+      },
+      getTransferScope(ownerScope)?.child('router', runtimeId),
+    );
 
     try {
       for (const bindingOwner of this.definition.bindingOwners) {

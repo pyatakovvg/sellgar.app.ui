@@ -1,4 +1,5 @@
 import { isLoaderFailure, RuntimeRetryOperations, type RuntimeRetryOperation } from '../../operation/runtime-retry';
+import { ControllerLoaderTransfer } from '../../../controller/runtime/controller-loader-transfer';
 import { SessionRuntimeStateInterface } from '../../../application/session/session-runtime-state';
 import { ApplicationReportDispatcherInterface } from '../../../application/reporting/application-report';
 import type { ControllerArgs, RuntimeController, WithParams, WithProps } from '../../../controller/contract/controller';
@@ -56,6 +57,7 @@ export interface ActiveControllerOwnerRuntime<TProps extends object = object> {
   readonly controllers: Map<DependencyToken<unknown>, RuntimeController>;
   readonly definition: ControllerOwnerDefinition<TProps>;
   loaderData: ControllerLoaderData;
+  loaderTransfer?: ControllerLoaderTransfer;
   readonly owner: RuntimeOwner;
   readonly providerPipeline: ProviderPipeline<TProps>;
   readonly scope: RuntimeScope;
@@ -481,7 +483,7 @@ export abstract class ControllerOwnerRuntime<TProps extends object = Record<stri
         controllers.set(controllerToken, resources.resolve(controllerToken));
       }
 
-      return {
+      const runtime: ActiveControllerOwnerRuntime<TProps> = {
         controllers,
         definition: this.definition,
         loaderData: createControllerLoaderData([]),
@@ -490,6 +492,8 @@ export abstract class ControllerOwnerRuntime<TProps extends object = Record<stri
         scope,
         resources,
       };
+      runtime.loaderTransfer = new ControllerLoaderTransfer(scope, () => runtime.loaderData);
+      return runtime;
     } catch (error) {
       resources?.beginRelease();
       await this.disposeControllers(controllers);
@@ -894,6 +898,7 @@ export abstract class ControllerOwnerRuntime<TProps extends object = Record<stri
     const args = this.createControllerArgs(props, signal);
     const entries = await settleLoaderTasks(
       controllers.map(async ([token, controller]) => {
+        const restored = runtime.loaderTransfer?.take(token);
         const value = controller.loader
           ? await executeRuntimeParticipant(
               {
@@ -904,7 +909,7 @@ export abstract class ControllerOwnerRuntime<TProps extends object = Record<stri
               () =>
                 executeGuardedMethod({
                   context: args,
-                  execute: () => controller.loader?.(args),
+                  execute: () => (restored ? restored.value : controller.loader?.(args)),
                   method: 'loader',
                   scope: runtime.scope,
                   target: controller,

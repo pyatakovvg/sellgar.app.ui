@@ -1,4 +1,5 @@
 import type { RuntimeScope } from '../../../runtime/scope/base/runtime-scope';
+import type { TransferScope } from '../../../runtime/transfer/transfer-session';
 import { WidgetScope } from '../../../runtime/scope/kind/widget-scope';
 import type { BindingRegistryInterface } from '../../../di/binding/binding-registry';
 import type { WidgetRuntimeDefinition } from '../../declaration/widget';
@@ -10,6 +11,7 @@ export class WidgetRuntime<TProps extends object = Record<string, never>> extend
     private readonly widgetParent: RuntimeScope,
     private readonly widgetDefinition: WidgetRuntimeDefinition<TProps>,
     props: TProps,
+    private readonly transfer?: TransferScope,
   ) {
     super(
       widgetParent,
@@ -25,7 +27,7 @@ export class WidgetRuntime<TProps extends object = Record<string, never>> extend
   }
 
   protected createScope(registerBindings: (registry: BindingRegistryInterface) => void): WidgetScope {
-    return new WidgetScope(this.widgetParent, registerBindings);
+    return new WidgetScope(this.widgetParent, registerBindings, this.transfer);
   }
 
   protected activateScope(scope: RuntimeScope): void {

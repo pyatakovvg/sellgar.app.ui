@@ -1,4 +1,7 @@
 import type { RuntimeContextInterface } from '../../../context/runtime-context';
+import { getTransferScope } from '../../../transfer/transfer-context';
+import { getTransferIdentity } from '../../../transfer/transfer-identity';
+import type { TransferScope } from '../../../transfer/transfer-session';
 import type { DependencyConstructor } from '../../../../di/binding/binding-builder';
 import { ApplicationReportDispatcherInterface } from '../../../../application/reporting/application-report';
 import type { DependencyToken } from '../../../../di/token/dependency-token';
@@ -69,7 +72,10 @@ export class ProviderScope extends RuntimeScope {
     ownerScope: RuntimeScope,
   ): ProviderScopeInstance<TValue> {
     this.assertAcceptingProviders();
-    const instanceScope = new ProviderInstanceScope(ownerScope);
+    const instanceScope = new ProviderInstanceScope(
+      ownerScope,
+      getTransferScope(ownerScope)?.child('provider', getTransferIdentity(token as object)),
+    );
 
     try {
       instanceScope.activate(token);
@@ -221,7 +227,10 @@ export class ProviderScope extends RuntimeScope {
     if (existing) return existing;
 
     const bindingsLease = this.retainBindings(token);
-    const instanceScope = new ProviderInstanceScope(this);
+    const instanceScope = new ProviderInstanceScope(
+      this,
+      getTransferScope(this)?.child('application-provider', getTransferIdentity(token as object)),
+    );
 
     try {
       const value = this.resolve(instanceScope, token);
@@ -368,7 +377,7 @@ const createApplicationProviderSource = (token: DependencyToken<unknown>, operat
 };
 
 class ProviderInstanceScope extends RuntimeScope {
-  constructor(parent: RuntimeScope) {
-    super(parent);
+  constructor(parent: RuntimeScope, transfer?: TransferScope) {
+    super(parent, transfer);
   }
 }

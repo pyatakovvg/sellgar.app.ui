@@ -2,6 +2,9 @@ import { registerHooks } from 'node:module';
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
+import identityLoader from '../../../plugin/transform/transfer-identities/transfer-identities.cjs';
+
+const transferRoot = fileURLToPath(new URL('../../../../', import.meta.url));
 
 registerHooks({
   resolve(specifier, context, nextResolve) {
@@ -35,6 +38,7 @@ registerHooks({
         experimentalDecorators: true,
         emitDecoratorMetadata: true,
       },
+      transformers: { before: [identityLoader.createIdentityTransformer(transferRoot, fileURLToPath(url))] },
     }).outputText;
     return { format: 'module', source, shortCircuit: true };
   },

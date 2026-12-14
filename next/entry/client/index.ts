@@ -130,3 +130,5 @@ export {
   useModuleReady,
 } from '../../application/runtime/application-context';
 export { NEXT_REQUEST_URL_HEADER } from '../../router/contract/request-url';
+
+export { ApplicationRequestInterface } from '../../application/runtime/application-request';

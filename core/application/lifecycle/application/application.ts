@@ -1,4 +1,5 @@
 import { RuntimeContextFactory } from '../../../runtime/context/runtime-context';
+import { inheritTransferSession, setTransferScope } from '../../../runtime/transfer/transfer-context';
 import type { MetadataCompositionOptions } from '../../../metadata/composition/metadata-composition';
 import { getMetadataDefaults } from '../../../metadata/declaration/metadata';
 import type { DependencyConstructor } from '../../../di/binding/binding-builder';
@@ -165,12 +166,12 @@ export abstract class Application<
   private readonly navigationListeners = new Set<ApplicationNavigationListener>();
   private readonly navigationHistory = new NavigationHistory<RouterRuntimeActivation<TPresentation>>();
   private reporterDeclarations: readonly ApplicationReporterDeclaration[] = [];
-  private readonly scope = new ApplicationScope();
+  private readonly scope: ApplicationScope;
   private applicationProviders: ProviderPipeline | null = null;
   private applicationProvidersDisposal: Promise<void> | null = null;
   private featuresRuntime: ApplicationFeaturesRuntime | null = null;
   private detachFeatures: (() => void) | null = null;
-  private readonly session = new SessionRuntimeState();
+  private readonly session: SessionRuntimeState;
 
   private initializerAbortController: AbortController | null = null;
   private initializePromise: Promise<void> | null = null;
@@ -202,6 +203,11 @@ export abstract class Application<
     private readonly moduleExportResolver: ModuleExportResolverInterface<TPresentation>,
   ) {
     super();
+    const transfer = inheritTransferSession(this, routerBridge)?.root;
+    setTransferScope(this, transfer);
+    this.scope = new ApplicationScope(transfer);
+    this.session = new SessionRuntimeState(transfer);
+    this.scope.onDispose(() => transfer?.dispose());
   }
 
   get metadataOptions(): MetadataCompositionOptions {

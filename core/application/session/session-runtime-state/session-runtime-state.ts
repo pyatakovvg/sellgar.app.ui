@@ -1,3 +1,5 @@
+import type { TransferScope } from '../../../runtime/transfer/transfer-session';
+
 import {
   SessionRuntimeStateInterface,
   type SessionRuntimePhase,
@@ -11,6 +13,18 @@ export class SessionRuntimeState implements SessionRuntimeStateInterface {
   private readonly listeners = new Set<SessionRuntimeStateListener>();
   private currentRevision = 0;
   private value: SessionRuntimePhase = 'unknown';
+
+  constructor(transfer?: TransferScope) {
+    transfer?.connect('session', {
+      capture: () => this.value,
+      restore: (value) => {
+        if (value !== 'unknown' && value !== 'anonymous' && value !== 'authenticated') {
+          throw new Error('Invalid transferred session phase.');
+        }
+        this.value = value;
+      },
+    });
+  }
 
   get phase(): SessionRuntimePhase {
     return this.value;

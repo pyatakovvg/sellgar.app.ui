@@ -4,10 +4,11 @@ import { MetadataServiceInterface } from '../../../../metadata/service/metadata-
 import type { BindingRegistryInterface } from '../../../../di/binding/binding-registry';
 import { RuntimeScope } from '../../base/runtime-scope';
 import { LoaderTransactionService } from '../../../../controller/runtime/loader-transaction';
+import { getTransferScope } from '../../../transfer/transfer-context';
 
 export class ModuleScope extends RuntimeScope {
   constructor(parent: RuntimeScope, registerBindings?: (registry: BindingRegistryInterface) => void) {
-    super(parent);
+    super(parent, getTransferScope(parent)?.child('module'));
 
     const transactions = new LoaderTransactionService();
     this.register((registry) => registry.bind(LoaderTransactionService).toConstantValue(transactions));
@@ -18,7 +19,7 @@ export class ModuleScope extends RuntimeScope {
     }
   }
   bindMetadata(defaults: MetadataValues): void {
-    const metadata = new MetadataService(defaults);
+    const metadata = new MetadataService(defaults, getTransferScope(this));
     this.register((registry) => registry.bind(MetadataServiceInterface).toConstantValue(metadata));
     this.onDispose(() => metadata.dispose());
   }

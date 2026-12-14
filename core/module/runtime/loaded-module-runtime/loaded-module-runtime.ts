@@ -1,4 +1,5 @@
 import { getMetadataDefaults } from '../../../metadata/declaration/metadata';
+import { ControllerLoaderTransfer } from '../../../controller/runtime/controller-loader-transfer';
 import type { ControllerArgs, RuntimeController, WithParams, WithProps } from '../../../controller/contract/controller';
 import { ApplicationReportDispatcherInterface } from '../../../application/reporting/application-report';
 import { createControllerLoaderData, type ControllerLoaderData } from '../../../controller/data/controller-loader-data';
@@ -25,6 +26,7 @@ export interface LoadedModuleRuntime<TPresentation = unknown> {
   readonly definition: ModuleRuntimeDefinition<TPresentation>;
   readonly reporter: ApplicationReportDispatcherInterface;
   loaderData: ControllerLoaderData;
+  loaderTransfer?: ControllerLoaderTransfer;
   readonly owner: RuntimeOwner;
   readonly providerPipeline: ProviderPipeline;
   readonly scope: ModuleScope;
@@ -54,7 +56,7 @@ export const createLoadedModuleRuntime = async <TPresentation>(
       controllers.set(controllerToken, resources.resolve(controllerToken));
     }
 
-    return {
+    const runtime: LoadedModuleRuntime<TPresentation> = {
       controllers,
       definition,
       reporter,
@@ -64,6 +66,8 @@ export const createLoadedModuleRuntime = async <TPresentation>(
       scope,
       resources,
     };
+    runtime.loaderTransfer = new ControllerLoaderTransfer(scope, () => runtime.loaderData);
+    return runtime;
   } catch (error) {
     resources?.beginRelease();
     await disposeControllers(controllers, reporter, owner);
@@ -196,6 +200,7 @@ const loadControllers = async (
   const controllers = selectControllers(runtime.controllers, controllerToken);
   const entries = await settleLoaderTasks(
     controllers.map(async ([token, controller]) => {
+      const restored = runtime.loaderTransfer?.take(token);
       const value = controller.loader
         ? await executeRuntimeParticipant(
             {
@@ -206,7 +211,7 @@ const loadControllers = async (
             () =>
               executeGuardedMethod({
                 context: args,
-                execute: () => controller.loader?.(args),
+                execute: () => (restored ? restored.value : controller.loader?.(args)),
                 method: 'loader',
                 scope: runtime.scope,
                 target: controller,

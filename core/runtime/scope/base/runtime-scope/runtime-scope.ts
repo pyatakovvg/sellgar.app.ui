@@ -9,6 +9,8 @@ import { getUseBindingsMetadata } from '../../../../di/composition/use-bindings'
 import { InversifyBindingRegistry } from '../../../../di/inversify/inversify-binding-registry';
 import type { DependencyConstructor } from '../../../../di/binding/binding-builder';
 import type { DependencyToken } from '../../../../di/token/dependency-token';
+import { getTransferScope, setTransferScope } from '../../../transfer/transfer-context';
+import { TransferScope } from '../../../transfer/transfer-session';
 
 interface RetainedBindingModule {
   readonly containerModule: ContainerModule;
@@ -34,10 +36,19 @@ export abstract class RuntimeScope {
 
   protected readonly container: Container;
 
-  constructor(private readonly parent?: RuntimeScope) {
+  constructor(
+    private readonly parent?: RuntimeScope,
+    transfer?: TransferScope,
+  ) {
     this.container = new Container({
       parent: parent?.container,
     });
+    const context = (transfer ?? getTransferScope(parent))?.fork();
+    if (context) {
+      setTransferScope(this, context);
+      this.register((registry) => registry.bind(TransferScope).toConstantValue(context));
+      this.onDispose(() => context.dispose());
+    }
   }
 
   createContext(signal: AbortSignal): RuntimeContextInterface;

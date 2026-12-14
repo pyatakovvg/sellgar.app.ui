@@ -12,6 +12,9 @@ export function withRouting(config = {}, options = {}) {
   const client = fileURLToPath(new URL('../../../entry/client/index.ts', import.meta.url));
   const node = fileURLToPath(new URL('../../../entry/node/index.mjs', import.meta.url));
   const transform = fileURLToPath(new URL('./runtime-entry.cjs', import.meta.url));
+  const identities = fileURLToPath(
+    new URL('../../transform/transfer-identities/transfer-identities.cjs', import.meta.url),
+  );
   const root = path.resolve(config.turbopack?.root ?? project);
   const escape = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const existing = config.turbopack?.rules ?? {};
@@ -20,6 +23,10 @@ export function withRouting(config = {}, options = {}) {
   rules.push({
     condition: { path: new RegExp('(^|/)' + escape(path.relative(root, node).split(path.sep).join('/')) + '$') },
     loaders: [transform],
+  });
+  rules.push({
+    condition: { all: [{ path: /\.[cm]?[jt]sx?$/ }, { not: { path: /(^|\/)node_modules\// } }] },
+    loaders: [{ loader: identities, options: { rootDir: root } }],
   });
   return {
     ...config,

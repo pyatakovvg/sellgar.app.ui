@@ -18,6 +18,8 @@ import {
 export type RequestMode = 'parallel' | 'sequential';
 
 export interface RequestExecutionOptions {
+  /** False for an authentication probe whose 401 is an expected result, not session expiration. */
+  readonly sessionBound?: boolean;
   readonly cancelPrevious?: boolean;
   readonly mode?: RequestMode;
   readonly priority?: number;
@@ -39,6 +41,7 @@ export abstract class RequestExecutorInterface {
 }
 
 interface NormalizedRequestExecutionOptions {
+  readonly sessionBound: boolean;
   readonly cancelPrevious: boolean;
   readonly mode: RequestMode;
   readonly priority: number;
@@ -162,6 +165,7 @@ export class RequestExecutor implements RequestExecutorInterface {
     }
 
     return {
+      sessionBound: options.sessionBound ?? this.session.phase !== 'anonymous',
       cancelPrevious: options.cancelPrevious ?? false,
       mode,
       priority: options.priority ?? 0,
@@ -188,7 +192,7 @@ export class RequestExecutor implements RequestExecutorInterface {
         options,
         reject,
         resolve,
-        sessionBound: this.session.phase !== 'anonymous',
+        sessionBound: options.sessionBound,
         signal: controller.signal,
         sessionTerminated: false,
       };

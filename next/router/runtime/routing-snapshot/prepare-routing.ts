@@ -7,7 +7,7 @@ import type { RoutingSnapshot } from './routing-snapshot';
 
 /** Restore initial loader results within core preparation; later loaders execute normally. */
 export function prepareRouting(app: Application, snapshot?: RoutingSnapshot): () => void {
-  if (!snapshot) return () => {};
+  if (!snapshot || snapshot.transfer) return () => {};
   const entries = collectRouteEntries(app.routingRuntime.router);
   const watched = new WeakSet<ModuleRuntime<ModuleMetadata>>();
   const replay = new Map(snapshot.modules.map((entry) => [entries.get(entry.id), entry.snapshot]));

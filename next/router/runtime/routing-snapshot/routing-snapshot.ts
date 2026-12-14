@@ -1,4 +1,6 @@
 import type { Application } from '../../../application/lifecycle/application';
+import { getTransferSession } from '../../../../core/runtime/transfer/transfer-context';
+import type { TransferSnapshot } from '../../../../core/runtime/transfer/transfer-session';
 import type { ApplicationSnapshot } from '../../../application/state/application-state';
 import type { MetadataValues } from '../../../../core/metadata/declaration/metadata';
 import { MetadataServiceInterface } from '../../../../core/metadata/service/metadata-service';
@@ -14,6 +16,7 @@ export interface RoutingSnapshot {
   readonly renderingScope?: string;
   readonly bootUrl: string;
   readonly states: ApplicationSnapshot;
+  readonly transfer?: TransferSnapshot;
   readonly modules: readonly { readonly id: string; readonly snapshot: ModuleSnapshot }[];
 }
 
@@ -41,5 +44,5 @@ export function captureRoutingSnapshot(app: Application, bootUrl: string): Routi
       },
     });
   }
-  return { bootUrl, modules, states: app.captureSnapshot() };
+  return { bootUrl, modules, states: app.captureSnapshot(), transfer: getTransferSession(app)?.capture() };
 }

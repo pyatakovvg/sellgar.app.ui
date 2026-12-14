@@ -189,6 +189,16 @@ describe('RequestExecutor', () => {
     expect(secondSettled).not.toHaveBeenCalled();
   });
 
+  it('rejects an authentication probe 401 without interrupting the unknown session initializer', async () => {
+    const session = new SessionRuntimeState();
+    const executor = createRequestExecutor(session);
+    const error = new UnauthorizedException('Anonymous');
+
+    await expect(executor.run({ sessionBound: false }, async () => { throw error; })).rejects.toBe(error);
+    expect(session.phase).toBe('unknown');
+    expect(session.revision).toBe(0);
+  });
+
   it('contains an unknown-session 401 inside application session recovery', async () => {
     const session = new SessionRuntimeState();
     const notifier = { notify: vi.fn() } as unknown as SessionExpirationNotifierInterface;

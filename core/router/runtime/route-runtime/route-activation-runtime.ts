@@ -1,4 +1,5 @@
 import { SessionRuntimeStateInterface } from '../../../application/session/session-runtime-state';
+import type { TransferScope } from '../../../runtime/transfer/transfer-session';
 import { ApplicationReportDispatcherInterface } from '../../../application/reporting/application-report';
 import type { DependencyToken } from '../../../di/token/dependency-token';
 import { NavigationBlockerServiceInterface } from '../../../features/navigation-blocker/contract/navigation-blocker-service';
@@ -161,6 +162,7 @@ export class RouteActivationRuntime<TPresentation = unknown> {
     exportResolver: ModuleExportResolverInterface<TPresentation>,
     readonly runtimeId: string,
     private readonly callbacks: RouteRuntimeCallbacks<TPresentation> = {},
+    transfer?: TransferScope,
   ) {
     assertRouteId(runtimeId);
 
@@ -179,34 +181,38 @@ export class RouteActivationRuntime<TPresentation = unknown> {
       ? new BackService(ownerScope.get(BackRuntimeInterface), this.backBoundary)
       : null;
 
-    this.routeScope = new RouteScope(ownerScope, (registry) => {
-      if (this.locationService !== null) {
-        registry.bind(LocationServiceInterface).toConstantValue(this.locationService);
-      }
+    this.routeScope = new RouteScope(
+      ownerScope,
+      (registry) => {
+        if (this.locationService !== null) {
+          registry.bind(LocationServiceInterface).toConstantValue(this.locationService);
+        }
 
-      if (backService) {
-        registry.bind(BackServiceInterface).toConstantValue(backService);
-      }
+        if (backService) {
+          registry.bind(BackServiceInterface).toConstantValue(backService);
+        }
 
-      if (ownerScope.has(NavigationBlockerRuntimeInterface)) {
+        if (ownerScope.has(NavigationBlockerRuntimeInterface)) {
+          registry
+            .bind(NavigationBlockerServiceInterface)
+            .toConstantValue(
+              new NavigationBlockerService(
+                ownerScope.get(NavigationBlockerRuntimeInterface),
+                this.navigationBlockerBoundary,
+              ),
+            );
+        }
+
+        if (!ownerScope.has(NavigateServiceInterface)) {
+          return;
+        }
+
         registry
-          .bind(NavigationBlockerServiceInterface)
-          .toConstantValue(
-            new NavigationBlockerService(
-              ownerScope.get(NavigationBlockerRuntimeInterface),
-              this.navigationBlockerBoundary,
-            ),
-          );
-      }
-
-      if (!ownerScope.has(NavigateServiceInterface)) {
-        return;
-      }
-
-      registry
-        .bind(NavigateServiceInterface)
-        .toConstantValue(createRouteScopedNavigate(ownerScope.get(NavigateServiceInterface), runtimeId));
-    });
+          .bind(NavigateServiceInterface)
+          .toConstantValue(createRouteScopedNavigate(ownerScope.get(NavigateServiceInterface), runtimeId));
+      },
+      transfer,
+    );
     this.routeScope.onDispose(() => backService?.dispose());
 
     try {

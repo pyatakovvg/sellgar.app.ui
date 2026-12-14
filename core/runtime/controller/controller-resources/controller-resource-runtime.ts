@@ -2,6 +2,7 @@ import type { RuntimeController } from '../../../controller/contract/controller'
 import type { DependencyToken } from '../../../di/token/dependency-token';
 import { createCollectorComposition } from '../../../collection/runtime/collector-composition';
 import type { RuntimeScope } from '../../scope/base/runtime-scope';
+import { getTransferScope } from '../../transfer/transfer-context';
 
 import { ControllerResourceGroup } from './controller-resources';
 
@@ -14,7 +15,11 @@ export interface ControllerResourceRuntime {
 // Composition joins collection dependencies to the generic controller lifetime.
 export const createControllerResourceRuntime = (scope: RuntimeScope): ControllerResourceRuntime => {
   const group = new ControllerResourceGroup();
-  const collections = createCollectorComposition(scope.getControllerConstructors(), () => group.capture());
+  const collections = createCollectorComposition(
+    scope.getControllerConstructors(),
+    () => group.capture(),
+    getTransferScope(scope),
+  );
   const uninstall = scope.installDependencyModule(collections.module);
   const errors: unknown[] = [];
   let released = false;

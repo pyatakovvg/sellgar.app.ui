@@ -22,6 +22,7 @@ export class Collector<TItem, TState extends object = Record<string, never>> imp
   private task: CollectionTask<TItem> | undefined;
   private disposed = false;
   private unregister: (() => void) | undefined;
+  private releaseTransfer: (() => void) | undefined;
 
   constructor(execution?: LoaderTransactionService);
   constructor(
@@ -36,6 +37,32 @@ export class Collector<TItem, TState extends object = Record<string, never>> imp
       context.owner.own({ revoke: () => this.dispose() });
       if (context.key === undefined) throw new Error('A controller-owned collector requires a key.');
       this.unregister = context.registry.register(context.key, this);
+      this.releaseTransfer = context.transfer?.connect(['collector', context.key], {
+        capture: () => ({
+          items: this.items,
+          values: this.values,
+          resetPending:
+            this.acceptedRevision !== this.revision ||
+            this.acceptedCollectionVersion !== this.execution?.getCollectionVersion(),
+        }),
+        restore: (value) => {
+          if (typeof value !== 'object' || value === null) throw new Error('Invalid transferred collector.');
+          const snapshot = value as { items?: unknown; values?: unknown; resetPending?: unknown };
+          if (
+            !Array.isArray(snapshot.items) ||
+            typeof snapshot.values !== 'object' ||
+            snapshot.values === null ||
+            Array.isArray(snapshot.values) ||
+            typeof snapshot.resetPending !== 'boolean'
+          ) {
+            throw new Error('Invalid transferred collector.');
+          }
+          this.items = snapshot.items;
+          this.values = snapshot.values as Partial<TState>;
+          this.acceptedRevision = snapshot.resetPending ? this.revision - 1 : this.revision;
+          this.acceptedCollectionVersion = this.execution?.getCollectionVersion();
+        },
+      });
     }
   }
 
@@ -59,6 +86,8 @@ export class Collector<TItem, TState extends object = Record<string, never>> imp
     this.revision++;
     this.unregister?.();
     this.unregister = undefined;
+    this.releaseTransfer?.();
+    this.releaseTransfer = undefined;
     this.task?.transaction.cancel();
     this.task = undefined;
     this.items = [];

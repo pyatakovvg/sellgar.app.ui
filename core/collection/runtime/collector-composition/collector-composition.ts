@@ -7,6 +7,7 @@ import { Collector, CollectorInterface } from '../collector';
 import { CollectorContext } from '../collector-context';
 import { CollectorRegistry } from '../collector-registry';
 import { CollectorService } from '../collector-service';
+import type { TransferScope } from '../../../runtime/transfer/transfer-session';
 
 export interface CollectorComposition {
   readonly module: ContainerModule;
@@ -17,6 +18,7 @@ export interface CollectorComposition {
 export const createCollectorComposition = (
   constructors: readonly Function[],
   capture: () => ControllerResourceContext,
+  transfer?: TransferScope,
 ): CollectorComposition => {
   const registry = new CollectorRegistry();
   const injections = new Map(
@@ -35,7 +37,7 @@ export const createCollectorComposition = (
             throw new Error('InjectCollector must belong to the controller being created by this runtime.');
           }
 
-          return { owner, registry, key: injection.key };
+          return { owner, registry, key: injection.key, transfer };
         })
         .inTransientScope()
         .whenParentNamed(injection.slot);

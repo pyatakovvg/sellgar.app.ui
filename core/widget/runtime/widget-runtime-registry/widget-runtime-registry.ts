@@ -1,4 +1,6 @@
 import type { RuntimeScope } from '../../../runtime/scope/base/runtime-scope';
+import { getTransferScope } from '../../../runtime/transfer/transfer-context';
+import { getTransferIdentity } from '../../../runtime/transfer/transfer-identity';
 import { getWidgetRuntimeDefinition, type WidgetConstructor, type WidgetProps } from '../../declaration/widget';
 import { WidgetRuntime } from '../widget-runtime';
 
@@ -93,6 +95,7 @@ export class WidgetRuntimeRegistry {
           options.ownerScope,
           getWidgetRuntimeDefinition(options.token),
           options.props,
+          getTransferScope(options.ownerScope)?.child('widget', getTransferIdentity(options.token), key),
         ) as WidgetRuntime<object>,
         token: options.token,
       };

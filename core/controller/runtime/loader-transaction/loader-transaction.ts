@@ -97,6 +97,10 @@ export class LoaderTransactionService {
   private queue: Promise<void> = Promise.resolve();
   private readonly pending = new Set<LoaderTransaction>();
 
+  getCollectionVersion(): symbol {
+    return this.collectionVersion;
+  }
+
   restartCollections(): void {
     this.collectionVersion = Symbol();
     this.active?.cancel();

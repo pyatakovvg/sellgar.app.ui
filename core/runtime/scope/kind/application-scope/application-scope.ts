@@ -1,4 +1,6 @@
 import { LoaderTransactionService } from '../../../../controller/runtime/loader-transaction';
+import type { TransferScope } from '../../../transfer/transfer-session';
+import { getTransferScope } from '../../../transfer/transfer-context';
 import type { MetadataValues } from '../../../../metadata/declaration/metadata';
 import { MetadataService } from '../../../../metadata/runtime/metadata-service';
 import { MetadataServiceInterface } from '../../../../metadata/service/metadata-service';
@@ -47,8 +49,8 @@ export class ApplicationScope extends RuntimeScope {
   private readonly providerScope: ProviderScope;
   private readonly widgetRuntimeRegistry = new WidgetRuntimeRegistry();
 
-  constructor() {
-    super();
+  constructor(transfer?: TransferScope) {
+    super(undefined, transfer);
 
     const transactions = new LoaderTransactionService();
     this.onDispose(() => transactions.dispose());
@@ -240,7 +242,7 @@ export class ApplicationScope extends RuntimeScope {
     return this.location.subscribe(listener);
   }
   bindMetadata(defaults: MetadataValues): void {
-    const metadata = new MetadataService(defaults);
+    const metadata = new MetadataService(defaults, getTransferScope(this));
     this.register((registry) => registry.bind(MetadataServiceInterface).toConstantValue(metadata));
     this.onDispose(() => metadata.dispose());
   }

@@ -9,7 +9,7 @@
     "typecheck": "tsc -p tsconfig.json",
     "typecheck:core": "tsc -p tsconfig.core.json",
     "typecheck:next": "tsc -p next/tsconfig.json",
-    "test:next": "node --import ./next/application/runtime/test-loader/register-test-loader.mjs --test 'next/**/*.test.ts' 'next/**/*.test.mjs'"
+    "test:next": "node --import ./next/application/runtime/test-loader/register-test-loader.mjs --test 'next/**/*.test.ts' 'next/**/*.test.mjs' 'core/runtime/transfer/**/*.test.ts'"
   },
   "dependencies": {
     "inversify": "8.3.1",

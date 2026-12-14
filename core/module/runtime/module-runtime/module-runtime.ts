@@ -763,11 +763,10 @@ export class ModuleRuntime<TPresentation = unknown> {
     try {
       const loadedModule = await createLoadedModuleRuntime(moduleScope, definition, owner);
 
-      return {
-        ...loadedModule,
+      return Object.assign(loadedModule, {
         loaderParams: {},
         loaderProps: {},
-      };
+      });
     } catch (error) {
       moduleScope.dispose();
       throw error;

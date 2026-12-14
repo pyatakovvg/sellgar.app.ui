@@ -1,3 +1,7 @@
+import { ContainerModule } from 'inversify';
+
+import { ApplicationRequestInterface, getApplicationRequest } from '../../runtime/application-request';
+
 import type React from 'react';
 
 import type { ApplicationLifecycleListener } from '../../../../core/application/lifecycle/application-lifecycle';
@@ -26,6 +30,11 @@ export abstract class Application extends CoreApplication<ModuleMetadata, Applic
     const config = new ApplicationConfig();
 
     super(options.routerBridge, config, new ReactModuleExportResolver());
+    const request = getApplicationRequest(options.routerBridge);
+
+    this.getApplicationScope().installDependencyModule(new ContainerModule(({ bind }) => {
+      bind(ApplicationRequestInterface).toConstantValue(request);
+    }));
     this.reactConfig = config;
     this.reactRouterBridge = options.routerBridge;
   }
