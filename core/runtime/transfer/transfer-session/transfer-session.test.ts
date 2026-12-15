@@ -62,7 +62,7 @@ test('constructor rollback releases a claim, successful boot consumes it, and a 
   client.completeRestore();
   second();
   client.root.connect('value', { capture: () => 4, restore: () => assert.fail('Must not replay after boot') });
-  assert.equal(client.capture().entries.length, 1);
+  assert.equal(client.capture().entries.length, 0);
 });
 
 test('unclaimed lazy consumers restore after startup and scope cleanup unregisters their state', () => {
@@ -120,4 +120,25 @@ test('typed store entries become instances of the receiving application class', 
   assert.ok(restored.user instanceof clientKeys.User);
   assert.equal(restored instanceof serverKeys.Profile, false);
   assert.equal(restored.user.id, 'buyer');
+});
+
+
+test('completed browser restoration releases addresses before overlapping runtime replacements', () => {
+  const server = new TransferSession();
+  server.root.child('widget', 'cart').connect('loader-results', { capture: () => ['prepared'], restore() {} });
+  server.completeRestore();
+  const client = new TransferSession(JSON.parse(JSON.stringify(server.capture())));
+  const first = client.root.child('widget', 'cart');
+  let restored: unknown;
+  first.connect('loader-results', { capture: () => [], restore: (value) => { restored = value; } });
+  assert.deepEqual(restored, ['prepared']);
+  client.completeRestore();
+  const replacement = client.root.child('widget', 'cart');
+  assert.doesNotThrow(() => replacement.connect('loader-results', {
+    capture: () => ['new session'],
+    restore: () => assert.fail('A new runtime must not replay the previous session'),
+  }));
+  first.dispose();
+  assert.deepEqual(client.capture().entries, []);
+  replacement.dispose();
 });

@@ -66,3 +66,5 @@ ApplicationStore сериализует экземпляр класса-ключ
 восстанавливает его в локальный класс браузера с вложенными `@Type` полями.
 Entity не становится отдельным потребителем transfer: её данными владеет стор.
 Обычные plain values и сохранённое undefined сохраняют прежнюю форму и `has`.
+
+After a receiving application's initial restore completes, its live capture registrations are released. Later runtime replacements do not register capture addresses or replay consumed seeds; unclaimed lazy consumers can still consume their seed once. A producing SSR session keeps collecting until its snapshot is captured.

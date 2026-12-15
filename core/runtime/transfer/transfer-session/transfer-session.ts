@@ -28,8 +28,10 @@ export class TransferSession {
   private readonly states = new Map<string, ConnectedState>();
   private restoring = true;
   private disposed = false;
+  private readonly receivesSnapshot: boolean;
 
   constructor(snapshot?: unknown) {
+    this.receivesSnapshot = snapshot !== undefined;
     if (snapshot === undefined) return;
     if (typeof snapshot !== 'object' || snapshot === null) throw new Error('Invalid transfer snapshot.');
     const input = snapshot as Partial<TransferSnapshot>;
@@ -53,13 +55,15 @@ export class TransferSession {
   connect(address: readonly string[], state: TransferState): () => void {
     this.assertActive();
     const key = JSON.stringify(address);
-    if (this.states.has(key)) throw new Error(`Transfer address already belongs to a live state: ${key}`);
+    const collecting = this.restoring || !this.receivesSnapshot;
+    if (collecting && this.states.has(key)) throw new Error(`Transfer address already belongs to a live state: ${key}`);
     const seed = this.seeds.get(key);
     if (seed && !seed.claimed) {
       state.restore(decodeTransferValue(seed.value));
       seed.claimed = true;
       if (!this.restoring) this.seeds.delete(key);
     }
+    if (!collecting) return () => {};
     const connected: ConnectedState = { address: [...address], state };
     this.states.set(key, connected);
     return () => {
@@ -72,6 +76,7 @@ export class TransferSession {
   completeRestore(): void {
     this.assertActive();
     this.restoring = false;
+    if (this.receivesSnapshot) this.states.clear();
     for (const [key, seed] of this.seeds) if (seed.claimed) this.seeds.delete(key);
   }
 
