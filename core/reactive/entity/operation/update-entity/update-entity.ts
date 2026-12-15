@@ -8,9 +8,11 @@ import {
 } from '../../declaration/entity';
 import { entityRegistry } from '../../runtime/entity-registry';
 
+/** Applies a patch atomically to matching live instances accepted by the optional predicate. */
 export const updateEntity = <TEntity extends object>(
   constructor: EntityConstructor<TEntity>,
   data: Partial<TEntity>,
+  accepts: (entity: Readonly<TEntity>) => boolean = () => true,
 ): void => {
   if (!isEntityConstructor(constructor)) {
     throw new Error('Обновить можно только класс, помеченный @Entity().');
@@ -23,7 +25,7 @@ export const updateEntity = <TEntity extends object>(
     throw new TypeError(`Данные обновления не содержат identity: ${String(identityProperty)}.`);
   }
 
-  const entities = entityRegistry.find(resolveEntityConstructor(constructor), identity);
+  const entities = entityRegistry.find(resolveEntityConstructor(constructor), identity).filter(accepts);
 
   if (entities.length === 0) {
     return;

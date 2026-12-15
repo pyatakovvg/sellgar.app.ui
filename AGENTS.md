@@ -44,6 +44,11 @@
 - Next-фабрики подключают Notification/UserRequest через `@sellgar/app/next`.
   Их декларации доступны серверной подготовке, presentation layers имеют
   `use client`. Не подключать общий React-entrypoint в серверную фабрику Next.
+- Next OverlayLayerHost владеет приоритетами изолированных web-слоёв:
+  frame < modal < notification. Не полагаться на порядок порталов в DOM и не
+  исправлять приоритет слоя z-index внутри feature или Modal кита. При изменении
+  hosts/styles запускать style-contract regression из test:next и browser-сценарий
+  после смены сессии, описанный в next/README.md.
 
 ## Проверка
 

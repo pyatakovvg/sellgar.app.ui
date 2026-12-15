@@ -1,1 +1,7 @@
-export { getTransferIdentity, createTransferParamsKey } from './transfer-identity';
+export {
+  getTransferIdentity,
+  getTransferConstructor,
+  registerTransferConstructor,
+  isTransferConstructor,
+  createTransferParamsKey,
+} from './transfer-identity';

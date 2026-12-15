@@ -47,7 +47,7 @@ export class TransferSession {
       }
       const key = JSON.stringify(entry.address);
       if (this.seeds.has(key)) throw new Error(`Duplicate transfer address: ${key}`);
-      decodeTransferValue(entry.value);
+      decodeTransferValue(entry.value, false);
       this.seeds.set(key, { address: [...entry.address], value: entry.value, claimed: false });
     }
   }

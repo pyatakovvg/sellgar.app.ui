@@ -41,10 +41,18 @@ requests.
 
 The versioned JSON envelope preserves null and undefined, arrays and plain
 objects. A tagged codec avoids collisions with user object fields. It rejects
-cycles, accessors, functions, non-finite numbers and class instances instead of
-silently discarding their state or prototype. Consumers that own domain instances
-need an explicit internal value codec before those values can participate;
-generic class reconstruction is outside this implementation.
+cycles, plain-object accessors, functions, non-finite numbers and unsupported class
+instances instead of silently discarding their state or prototype. Entity and
+EntityCollection values use the internal domain-value codec: the SSR transform
+automatically registers their final decorated constructors under stable declaration
+identities. The codec serializes their data with class-transformer and recreates
+them with browser constructors and existing @Type metadata. This registry belongs to its compiled runtime module, so separate server and client
+bundles do not overwrite each other. It contains class declarations only, never
+request state. Domain declarations have no transfer
+dependency, registration, restore method or additional decorator. Snapshot validation
+does not instantiate values: constructor resolution waits until the owning consumer
+connects, so lazy modules can load their declarations first. Unknown constructors
+and malformed values fail explicitly.
 
 Collector items, cursor values and pending-reset status restore together.
 The restored collection accepts the browser loader's own Symbol generation;

@@ -461,6 +461,8 @@ instances/collections по identity. React adapter отдельно экспор
 прозрачные bridges `Reactive` и `reactive`; они не создают DOM, runtime owner
 или второй lifecycle.
 
+`updateEntity(Constructor, patch, accepts?)` проверяет необязательный предикат для каждого живого экземпляра до применения изменений. Так владелец данных может отклонить устаревший снимок по своей версии; core не определяет смысл версии. Без предиката поведение прежнее.
+
 `useBlocker()` в React и Native adapters принимает необязательные синхронные
 `onLeave` и `onStay`. Core вызывает выбранный callback каждой registration,
 которая фактически заблокировала переход. Callback выполняется до разрешения

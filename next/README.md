@@ -69,6 +69,15 @@ inside core preparation; subsequent actions, navigation and revalidation call
 the real controllers. Mismatched controllers fail preparation.
 The copied RouterHost/ModuleHost own fallback, exceptions and nested routers.
 Overlay portals mount after hydration to keep initial server/browser trees equal.
+Their stacking order is explicit: route frames are below modals, and notifications
+are above both. Session-driven route replacement must not change this order.
+Layer priority belongs to `OverlayLayerHost`, not to feature views or kit dialogs.
+Every layer is an isolated stacking context with a numeric priority; DOM insertion
+order and a nested component's z-index must not determine the order of layers.
+`test:next` checks the compiled SCSS priorities and isolation after route-host
+replacement and all portal insertion orders. These style-contract checks supplement
+the browser scenario: sign out on an offer, add an item without reloading, verify
+the dialog is visible, cancel, reopen it, and navigate to sign-in.
 
 Core owns policy redirects and saved navigation. SSR renders the screen selected
 by core without an HTTP redirect. The snapshot retains the original request URL;
